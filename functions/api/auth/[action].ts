@@ -129,7 +129,12 @@ async function handleLogin(request: Request, env: Env) {
 
     return new Response(JSON.stringify({ 
       ok: true, 
-      user: { username: user.username, role: user.role, last_login: user.last_login } 
+      user: {
+        username: user.username,
+        role: user.role,
+        last_login: user.last_login,
+        isProtected: Boolean(user.isProtected),
+      } 
     }), { status: 200, headers });
   } catch (err) {
     console.error('Error in login:', err);

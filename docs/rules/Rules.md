@@ -1,6 +1,6 @@
 # 📋 PROJECT RULES & ARCHITECTURE SPECIFICATION
 
-> **Contexto:** Sistema web 100% autónomo y gratuito ($0.00 de por vida) para gestión de adopción de mascotas de un refugio benéfico, combinando **Cloudflare Pages (Hosting + Serverless Functions + Upstash Redis Auth)** y **GitHub (Data Store + CDN)**.
+> **Contexto:** Sistema web 100% autónomo y gratuito ($0.00 de por vida) combinando **Cloudflare Pages (Hosting + Serverless Functions + Cloudflare D1 Auth/Data + Cloudflare R2)**.
 
 ---
 
@@ -26,7 +26,7 @@
 - **Cliente HTTP:** Axios (`axios`) con interceptores centralizados para JWT.
 - **Manejo de Datos & Estado Asíncrono:** TanStack Query (`@tanstack/react-query`).
 - **Enrutamiento:** `react-router-dom`.
-- **Backend Serverless:** Cloudflare Pages Functions (`/api/*`) con `@upstash/redis`, `bcryptjs`, `jsonwebtoken`.
+- **Backend Serverless:** Cloudflare Pages Functions (`/api/*`) con Cloudflare D1 (`env.DB`), `bcryptjs`, `jsonwebtoken`.
 - **Optimización de Imágenes:** Nativa vía HTML5 `<canvas>` (salida a `image/webp`).
 
 ---
@@ -60,11 +60,11 @@
 - **Hosting Frontend:** SPA en React + Vite alojada en Cloudflare Pages (Plan Hobby Gratuito).
 - **Cliente API Centralizado (`src/api/client.ts`):** Instancia de Axios con interceptores para inyección de token JWT y redirección automática ante respuestas `401`.
 - **Serverless Functions (`/api/*`):** Endpoints seguros en Node.js que aíslan los secretos (`JWT_SECRET`, `SUPERADMIN_USERNAME`, `MASTER_RESCUE_KEY`).
-- **Autenticación y Usuarios Privados (Upstash Redis / Upstash Redis):**
-  - Los usuarios **NUNCA** se guardan en GitHub público. Se almacenan 100% privados en Upstash Redis.
-  - Identificación mediante **Username simple alfanumérico** en minúsculas (`user:{username}`).
+- **Autenticación y Usuarios Privados (Cloudflare D1 `staff_users`):**
+  - Los usuarios se almacenan en la tabla `staff_users` de Cloudflare D1.
+  - Identificación mediante **Username simple alfanumérico** en minúsculas.
   - Contraseñas hasheadas con `bcryptjs`.
-  - Sesiones basadas en JWT firmados guardados en `localStorage`.
+  - Sesiones basadas en JWT firmados en cookies `HttpOnly` (`auth_session_token`).
 
 ### 2. Base de Datos de Mascotas & CDN (GitHub)
 
@@ -100,12 +100,12 @@
   - Permiso para crear y editar fichas de mascotas y fotos.
   - Sin acceso a la administración de usuarios.
 
-### 2. Auto-Eliminación por Desconexión (TTL en Upstash Redis)
+### 2. Auto-Eliminación por Desconexión (TTL de 30 días en Cloudflare D1)
 
-- **Sesión Activa:** Mientras un usuario mantenga su sesión abierta o en uso, la cuenta se mantiene **persistente (sin temporizador de borrado)**.
-- **Sesión Cerrada / Desconectado:** Al cerrar sesión o desconectarse, se inicia un temporizador de **30 días de inactividad desconectada**.
-- **Reactivación:** Si el usuario inicia sesión antes de los 30 días, el temporizador se cancela y la cuenta vuelve a ser persistente. Si pasan 30 días continuos desconectado, Upstash Redis elimina la cuenta automáticamente.
-- **SuperAdmin:** Nunca tiene temporizador; su cuenta es permanente.
+- **Sesión Activa:** Mientras un usuario mantenga su sesión abierta o en uso, la cuenta se mantiene **persistente (`inactive_purge_at = NULL`)**.
+- **Sesión Cerrada / Desconectado:** Al cerrar sesión o desconectarse, se fija `inactive_purge_at` a **30 días de inactividad desconectada**.
+- **Reactivación:** Si el usuario inicia sesión antes de los 30 días, `inactive_purge_at` se limpia y la cuenta vuelve a ser persistente. Si pasan 30 días continuos desconectado, la purga automática elimina la cuenta de `staff_users`.
+- **Owner / SuperAdmin:** Nunca tienen temporizador; sus cuentas son permanentes.
 
 ---
 
@@ -120,12 +120,12 @@
 
 ### 2. Endpoints Serverless Requeridos (`/api`)
 
-- `POST /api/auth/login`: Valida credenciales, cancela TTL y entrega JWT.
-- `POST /api/auth/logout`: Activa el TTL de 30 días en Upstash Redis para el usuario que se desconecta.
+- `POST /api/auth/login`: Valida credenciales, limpia `inactive_purge_at` y entrega cookie JWT.
+- `POST /api/auth/logout`: Activa `inactive_purge_at` de 30 días en Cloudflare D1 para el usuario que se desconecta.
 - `POST /api/auth/rescue`: Permite al SuperAdmin cambiar su clave usando la `MASTER_RESCUE_KEY`.
-- `POST /api/users/create`: Registra un usuario en Upstash Redis validando duplicados.
+- `POST /api/users/create`: Registra un usuario en Cloudflare D1 validando duplicados.
 - `POST /api/users/reset-password`: Permite al SuperAdmin asignar una nueva contraseña a cualquier usuario.
-- `DELETE /api/users/delete`: Elimina un usuario de Upstash Redis validando jerarquía e inmunidad.
+- `DELETE /api/users/delete`: Elimina un usuario de Cloudflare D1 validando jerarquía e inmunidad.
 - `GET /api/users/list`: Lista los usuarios registrados para el panel de administración.
 - `POST /api/pets`: Sube o actualiza las fotos WebP y crea/modifica el archivo `data/pet-{id}.json` en GitHub.
 - `DELETE /api/pets`: Elimina de GitHub tanto `data/pet-{id}.json` como las imágenes asociadas usando sus SHAs.
@@ -143,11 +143,7 @@ MASTER_RESCUE_KEY=clave_maestra_de_rescate_personal
 # Contacto Institucional
 VITE_WHATSAPP_PHONE=584120000000
 
-# Upstash Redis (Inyectadas automáticamente al vincular KV en Cloudflare Pages)
-KV_URL=redis://...
-KV_REST_API_URL=https://...
-KV_REST_API_TOKEN=...
-KV_REST_API_READ_ONLY_TOKEN=...
+# Cloudflare D1 / R2 (Enlazados vía wrangler.jsonc bindings DB y BUCKET)
 ```
 
 ---

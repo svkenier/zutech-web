@@ -1,72 +1,17 @@
 import { test, expect, type APIRequestContext } from '@playwright/test';
-import * as dotenv from 'dotenv';
-import crypto from 'crypto';
-
-dotenv.config({ path: '.dev.vars' });
+import { getAdminToken, getUserToken } from './fixtures/d1-auth-helper';
 import { TEST_CONFIG } from './fixtures/test-config';
-
-const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret-change-me';
-const SUPERADMIN = (process.env.ADMIN_USERNAME || process.env.ADMIN_USER) as string;
-
-function base64url(str: string) {
-  return Buffer.from(str).toString('base64')
-    .replace(/=/g, '')
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_');
-}
-
-function generateToken(username: string, role: string, tokenVersion: number = 1) {
-  const header = { alg: 'HS256', typ: 'JWT' };
-  const payload = { sub: username, role, tokenVersion, exp: Math.floor(Date.now() / 1000) + 8 * 3600 };
-  const encodedHeader = base64url(JSON.stringify(header));
-  const encodedPayload = base64url(JSON.stringify(payload));
-  const signatureInput = `${encodedHeader}.${encodedPayload}`;
-  const signature = crypto.createHmac('sha256', JWT_SECRET).update(signatureInput).digest('base64').replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
-  return `${signatureInput}.${signature}`;
-}
 
 test.describe('Ciclo CRUD en Panel Administrativo (Real sobre staging)', () => {
   const testPassword = 'TestPassword123!';
   let testUser = '';
 
   const createdTestUsers: string[] = [];
-  async function getAdminToken() {
-    const upstashUrl = process.env.UPSTASH_REDIS_REST_URL;
-    const upstashToken = process.env.UPSTASH_REDIS_REST_TOKEN;
-    const res = await fetch(`${upstashUrl}/get/user:${SUPERADMIN}`, {
-      headers: { Authorization: `Bearer ${upstashToken}` }
-    });
-    const json = await res.json();
-    let tokenVersion = 1;
-    if (json.result) {
-      const user = JSON.parse(json.result);
-      if (user.tokenVersion) tokenVersion = user.tokenVersion;
-    }
-    return generateToken(SUPERADMIN, 'superadmin', tokenVersion);
-  }
-
-  // Obtiene un token JWT válido para cualquier usuario desde Upstash
-  async function getUserToken(username: string, role: string) {
-    const upstashUrl = process.env.UPSTASH_REDIS_REST_URL;
-    const upstashToken = process.env.UPSTASH_REDIS_REST_TOKEN;
-    const res = await fetch(`${upstashUrl}/get/user:${username}`, {
-      headers: { Authorization: `Bearer ${upstashToken}` }
-    });
-    const json = await res.json();
-    let tokenVersion = 1;
-    if (json.result) {
-      try {
-        const user = JSON.parse(json.result);
-        if (user.tokenVersion) tokenVersion = user.tokenVersion;
-      } catch {}
-    }
-    return generateToken(username, role, tokenVersion);
-  }
 
   // Utilidad para limpiar usuarios de prueba
   async function cleanupUsers(requestCtx: APIRequestContext, users: string[]) {
     if (users.length === 0) return;
-    const adminToken = await getAdminToken();
+    const adminToken = await getAdminToken(requestCtx);
     for (const user of users) {
       await requestCtx.delete('/api/users/delete', {
         headers: { Authorization: `Bearer ${adminToken}` },
@@ -75,12 +20,10 @@ test.describe('Ciclo CRUD en Panel Administrativo (Real sobre staging)', () => {
     }
   }
 
-
-
   test.beforeEach(async ({ request }) => {
     testUser = `admin_test_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
     
-    const adminToken = await getAdminToken();
+    const adminToken = await getAdminToken(request);
 
     // Crear el usuario admin para la prueba
     const res = await request.post('/api/users/create', {
@@ -161,7 +104,7 @@ test.describe('Ciclo CRUD en Panel Administrativo (Real sobre staging)', () => {
     });
 
     // ── 1. Inyectar sesión (evita el rate limiter del login) ──────────────────────
-    const userToken = await getUserToken(testUser, 'encargado');
+    const userToken = getUserToken(testUser, 'encargado');
     await page.goto('/');
     
     const url = new URL(page.url());

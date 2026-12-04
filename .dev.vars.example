@@ -17,14 +17,6 @@
 # ==============================================================================
 
 # ==========================================
-# Configuración de Redis / Upstash
-# ==========================================
-# 🟢 [Cloudflare: Plain text] - URL REST proporcionada por Upstash
-UPSTASH_REDIS_REST_URL=""
-# 🔴 [Cloudflare: SECRET / Encrypt] - Token REST proporcionado por Upstash
-UPSTASH_REDIS_REST_TOKEN=""
-
-# ==========================================
 # Credenciales de Administración y Autenticación
 # ==========================================
 # 🟢 [Cloudflare: Plain text] - Usuario para el panel de administración

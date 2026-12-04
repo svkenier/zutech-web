@@ -4,8 +4,8 @@ const message = `
 ======================================================================
 🚨 RECORDATORIO CRÍTICO DE PERÍMETRO Y PROTECCIÓN (SEC-CF-09)
 ======================================================================
-Para proteger tu cuota gratuita de Upstash Redis (10.000 req/día) contra
-ataques de fuerza bruta y bots en producción, debes activar esta regla:
+Como defensa en profundidad complementaria al rate-limiting en Cloudflare D1
+(rate_limits), protege las rutas críticas contra ataques de fuerza bruta y bots:
 
 PASO A PASO EN CLOUDFLARE DASHBOARD:
 1. Inicia sesión en https://dash.cloudflare.com
@@ -13,7 +13,7 @@ PASO A PASO EN CLOUDFLARE DASHBOARD:
 3. En el menú lateral izquierdo ve a:
    Seguridad (Security) > WAF > Reglas de limitación de velocidad (Rate limiting rules).
 4. Haz clic en "Crear regla" (Create rule) y configura:
-   - Nombre de la regla: "Rate Limit Login - Proteccion Upstash"
+   - Nombre de la regla: "Rate Limit Login - Proteccion D1"
    - Si la solicitud entrante coincide con:
      * Campo: "URI Path" (Ruta de URI)
      * Operador: "equals" (es igual a)

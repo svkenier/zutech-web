@@ -8,7 +8,7 @@ import { Counter } from 'k6/metrics';
  * Evalúa:
  * - Respuesta 429 Too Many Requests al exceder la cuota (10 req/10s por IP).
  * - Presencia de cabeceras X-RateLimit-Limit y X-RateLimit-Remaining.
- * - Resiliencia Fail-Open: ausencia absoluta de errores 500 si Upstash Redis se satura.
+ * - Resiliencia Fail-Open: ausencia absoluta de errores 500 si Cloudflare D1 rate_limits falla o se satura.
  */
 
 const BASE_URL = __ENV.BASE_URL || 'http://localhost:8788';
@@ -31,7 +31,7 @@ export const options = {
 };
 
 export default function () {
-  // IP fija para forzar la ventana deslizante de Upstash Ratelimit
+  // IP fija para forzar la ventana de Cloudflare D1 RateLimit
   const res = http.get(`${BASE_URL}/api/public/products`, {
     headers: {
       'Accept': 'application/json',

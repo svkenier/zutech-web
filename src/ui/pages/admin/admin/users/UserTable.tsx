@@ -55,8 +55,8 @@ export function UserTable({
   const canActOn = (target: PublicUser) => {
     if (!currentUser) return { canReset: false, canDelete: false, canForceLogout: false, disabledReason: '' };
     
-    const isMainOwner = Boolean(currentUser.isProtected);
-    const isTargetMainOwner = Boolean(target.isProtected);
+    const isMainOwner = currentUser.role === 'owner' || Boolean(currentUser.isProtected);
+    const isTargetMainOwner = target.role === 'owner' || Boolean(target.isProtected);
     
     if (isTargetMainOwner) {
       if (!isMainOwner) {

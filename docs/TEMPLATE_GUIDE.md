@@ -1,6 +1,6 @@
 # Plantilla de Interfaz y Backend Cloudflare (Boilerplate)
 
-Esta plantilla es una base modular, agnóstica y 100% reutilizable para aplicaciones React (Vite) desplegadas en Cloudflare Pages, con un backend integrado (Cloudflare Pages Functions) y un Core de conexión a GitHub y Redis.
+Esta plantilla es una base modular, agnóstica y 100% reutilizable para aplicaciones React (Vite) desplegadas en Cloudflare Pages, con un backend integrado (Cloudflare Pages Functions) y persistencia en Cloudflare D1 y R2.
 
 ## Estructura del Proyecto
 
@@ -8,7 +8,7 @@ Esta plantilla es una base modular, agnóstica y 100% reutilizable para aplicaci
 - **/functions/api/**: API Serverless de Cloudflare Pages. Aquí residen los endpoints genéricos (`/items`, `/announcements`, `/auth`, `/settings`). Esta carpeta es completamente agnóstica al dominio.
 - **/src/core/**: El motor agnóstico de la aplicación. (Se copia íntegramente a nuevos proyectos)
   - `api/`: Cliente HTTP genérico para conectar con las funciones (`get`, `post`, `put`, `del`).
-  - `auth/`: Lógica de sesión con JWT y Redis.
+  - `auth/`: Lógica de sesión con JWT, Cloudflare D1 (`staffStore.ts`) y rate-limiting (`d1RateLimit.ts`).
   - `github/`: Conexión a GitHub para uso como base de datos.
   - `media/`: Optimización de imágenes (WebP via Canvas) y utilidades de SEO.
   - `types/`: Tipos de datos fundamentales (`BaseRecord`).
@@ -27,8 +27,8 @@ VITE_WHATSAPP_PHONE=5491112345678
 
 # Configuración del Backend (Cloudflare Pages Functions - no llevan prefijo VITE_)
 
-UPSTASH_REDIS_REST_URL=https://...
-UPSTASH_REDIS_REST_TOKEN=...
+ADMIN_USER=admin
+ADMIN_PASSWORD=cambia_esta_clave
 JWT_SECRET=un_secreto_seguro_para_firmar_tokens
 ```
 
@@ -52,7 +52,7 @@ En el dashboard de Cloudflare Pages:
   2. Recursos gráficos y base en `/public`.
   3. Las plantillas y reglas de negocio específicas en `/src/config/` (ej. `whatsapp.config.ts`). Aquí es donde ajustas todos los textos de contacto.
 
-- **Configuración obligatoria:** Variables de entorno necesarias en Cloudflare Pages (URLs/Tokens de Upstash Redis, JWT_SECRET).
+- **Configuración obligatoria:** Variables de entorno necesarias en Cloudflare Pages (`ADMIN_USER`, `ADMIN_PASSWORD`, `JWT_SECRET`, `GEMINI_API_KEY`) y bindings D1 (`DB`) / R2 (`BUCKET`).
 
 ## Tests y Mantenimiento
 

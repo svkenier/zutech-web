@@ -9,8 +9,7 @@ Bienvenido al repositorio oficial de **ZUTECH**. Este proyecto comprende tanto l
 - **Frontend:** React 18, TypeScript, Vite.
 - **UI / Estilos:** Tailwind CSS, Material UI (MUI).
 - **Backend / Edge Functions:** Cloudflare Pages Functions.
-- **Base de Datos Relacional:** Cloudflare D1 (SQLite distribuido en el Edge).
-- **Caché, Sesiones y Rate-Limiting:** Upstash Redis (REST API).
+- **Base de Datos Relacional & Sesiones / Rate-Limiting:** Cloudflare D1 (SQLite distribuido en el Edge).
 - **Almacenamiento de Multimedia:** Almacenamiento optimizado y entrega vía CDN (Cloudflare R2).
 - **Validación de Datos:** Zod.
 
@@ -20,7 +19,7 @@ Bienvenido al repositorio oficial de **ZUTECH**. Este proyecto comprende tanto l
 
 El sistema implementa una arquitectura modular con separación estricta de responsabilidades:
 
-- **Core Agnóstico (`src/core/`):** Lógica central de autenticación (JWT), clientes de conexión a Upstash Redis, validadores de esquemas y utilidades de optimización de imágenes (WebP) independientes de la interfaz gráfica.
+- **Core Agnóstico (`src/core/`):** Lógica central de autenticación (JWT), repositorio de usuarios y rate-limiting en Cloudflare D1 (`staffStore.ts`, `d1RateLimit.ts`), validadores de esquemas y utilidades de optimización de imágenes (WebP) independientes de la interfaz gráfica.
 - **Capa UI (`src/ui/`):** Componentes de presentación, catálogo público, panel de control administrativo (`/admin`) y carrito de compras (`CartDrawer`).
 - **Cloudflare Pages Functions (`functions/api/`):** Endpoints serverless que ejecutan consultas preparadas contra Cloudflare D1, gestionan sesiones de administración y protegen secretos en el servidor.
 - **Pipeline de Seguridad y Pedidos:**
@@ -41,10 +40,6 @@ El sistema implementa una arquitectura modular con separación estricta de respo
 Crea un archivo `.dev.vars` en la raíz del proyecto tomando como base `.dev.vars.example`:
 
 ```ini
-# Upstash Redis (Sesiones y Rate Limit)
-UPSTASH_REDIS_REST_URL="https://tu-endpoint.upstash.io"
-UPSTASH_REDIS_REST_TOKEN="tu-token-upstash"
-
 # Autenticación Administrativa
 ADMIN_USER="usuario-admin"
 ADMIN_PASSWORD="password-admin"

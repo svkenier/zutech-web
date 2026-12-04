@@ -10,8 +10,6 @@ import { getUser } from './staffStore.js';
 
 export interface Env {
   JWT_SECRET: string;
-  UPSTASH_REDIS_REST_URL: string;
-  UPSTASH_REDIS_REST_TOKEN: string;
   ADMIN_USER?: string;
   ADMIN_PASSWORD?: string;
   DB: D1Database;

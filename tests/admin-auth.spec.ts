@@ -20,7 +20,7 @@ test.describe('Autenticación y Rutas Privadas', () => {
 
     // Intentar con algo inválido
     await page.getByLabel(/Usuario/i).fill('admin_fake');
-    await page.getByLabel(/Contraseña/i).fill('wrongpass');
+    await page.getByRole('textbox', { name: /Contraseña/i }).fill('wrongpass');
     await submitBtn.click();
 
     // Esperar mensaje de error

@@ -2,8 +2,8 @@
  * Tipos TypeScript para el sistema de Usuarios, Roles y Autenticación.
  * Basado en la jerarquía de roles definida en src/docs/Rules.md.
  *
- * Almacenamiento: Upstash Redis — NUNCA en GitHub público.
- * Autenticación: JWT firmado guardado en `localStorage`.
+ * Almacenamiento: Cloudflare D1 (staff_users) — NUNCA en GitHub público.
+ * Autenticación: JWT firmado en cookie HttpOnly.
  * TTL: 30 días de inactividad desconectada (cancelado al iniciar sesión).
  */
 
@@ -28,8 +28,8 @@ export const ROLE_HIERARCHY: Record<UserRole, number> = {
 // ─── Interfaz de Usuario en KV ───────────────────────────────────────────────
 
 /**
- * Representación completa de un usuario almacenado en Upstash Redis.
- * Clave de acceso: `user:{username}`.
+ * Representación completa de un usuario almacenado en Cloudflare D1 (`staff_users`).
+ * Clave primaria: `username`.
  *
  * IMPORTANTE: `password_hash` NUNCA se expone al frontend.
  * El campo se incluye aquí únicamente para operaciones del backend.
@@ -39,7 +39,7 @@ export interface KVUser {
   username: string;
 
   /**
-   * Hash bcrypt de la contraseña — solo existe en el backend/Upstash Redis.
+   * Hash bcrypt de la contraseña — solo existe en el backend/Cloudflare D1.
    * Nunca se serializa ni se envía al cliente.
    */
   password_hash: string;

@@ -1,79 +1,19 @@
 import { test, expect, APIRequestContext } from '@playwright/test';
-import crypto from 'crypto';
-import * as dotenv from 'dotenv';
-dotenv.config({ path: '.dev.vars' });
+import {
+  ADMIN_USERNAME,
+  generateToken,
+  getAdminToken,
+  getStaffUserFromD1,
+  getUserToken,
+} from './fixtures/d1-auth-helper';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret-change-me';
-const SUPERADMIN = (process.env.ADMIN_USERNAME || process.env.ADMIN_USER) as string;
-
-function base64url(str: string) {
-  return Buffer.from(str).toString('base64')
-    .replace(/=/g, '')
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_');
-}
-
-function generateToken(username: string, role: string, tokenVersion: number = 1) {
-  const header = { alg: 'HS256', typ: 'JWT' };
-  const payload = {
-    sub: username,
-    role,
-    tokenVersion,
-    exp: Math.floor(Date.now() / 1000) + 8 * 3600
-  };
-  
-  const encodedHeader = base64url(JSON.stringify(header));
-  const encodedPayload = base64url(JSON.stringify(payload));
-  const signatureInput = `${encodedHeader}.${encodedPayload}`;
-  
-  const signature = crypto.createHmac('sha256', JWT_SECRET)
-    .update(signatureInput)
-    .digest('base64')
-    .replace(/=/g, '')
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_');
-    
-  return `${signatureInput}.${signature}`;
-}
+const SUPERADMIN = ADMIN_USERNAME;
 
 test.describe('Invalidación de Sesiones Globales y Seguridad', () => {
   let testUser = '';
   const testPassword = 'TestPassword123!';
 
   const createdTestUsers: string[] = [];
-
-  async function getAdminToken() {
-    const upstashUrl = process.env.UPSTASH_REDIS_REST_URL;
-    const upstashToken = process.env.UPSTASH_REDIS_REST_TOKEN;
-    const res = await fetch(`${upstashUrl}/get/user:${SUPERADMIN}`, {
-      headers: { Authorization: `Bearer ${upstashToken}` }
-    });
-    const json = await res.json();
-    let tokenVersion = 1;
-    if (json.result) {
-      const user = JSON.parse(json.result);
-      if (user.tokenVersion) tokenVersion = user.tokenVersion;
-    }
-    return generateToken(SUPERADMIN, 'superadmin', tokenVersion);
-  }
-
-  // Obtiene un token JWT válido para cualquier usuario desde Upstash Redis
-  async function getUserToken(username: string, role: string) {
-    const upstashUrl = process.env.UPSTASH_REDIS_REST_URL;
-    const upstashToken = process.env.UPSTASH_REDIS_REST_TOKEN;
-    const res = await fetch(`${upstashUrl}/get/user:${username}`, {
-      headers: { Authorization: `Bearer ${upstashToken}` }
-    });
-    const json = await res.json();
-    let tokenVersion = 1;
-    if (json.result) {
-      try {
-        const user = JSON.parse(json.result);
-        if (user.tokenVersion) tokenVersion = user.tokenVersion;
-      } catch {}
-    }
-    return generateToken(username, role, tokenVersion);
-  }
 
   // Inyecta una sesión vía localStorage y cookie para evitar el rate limiter del endpoint /api/auth/login
   async function injectSession(page: any, username: string, role: string, token: string) {
@@ -97,7 +37,7 @@ test.describe('Invalidación de Sesiones Globales y Seguridad', () => {
   // Utilidad para limpiar los usuarios de prueba en bulk
   async function cleanupUsers(request: APIRequestContext) {
     if (createdTestUsers.length === 0) return;
-    const adminToken = await getAdminToken();
+    const adminToken = await getAdminToken(request);
     for (const user of createdTestUsers) {
       await request.delete('/api/users/delete', {
         headers: { Authorization: `Bearer ${adminToken}` },
@@ -106,10 +46,10 @@ test.describe('Invalidación de Sesiones Globales y Seguridad', () => {
     }
   }
 
-  test.beforeEach(async ({ playwright, request }) => {
+  test.beforeEach(async ({ request }) => {
     testUser = `testuser_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
     
-    const adminToken = await getAdminToken();
+    const adminToken = await getAdminToken(request);
 
     const res = await request.post('/api/users/create', {
       headers: { Authorization: `Bearer ${adminToken}` },
@@ -145,7 +85,7 @@ test.describe('Invalidación de Sesiones Globales y Seguridad', () => {
     const userPage = await userContext.newPage();
     
     // Inyectar sesión del usuario de prueba (evita el rate limiter del login)
-    const userToken = await getUserToken(testUser, 'empleado');
+    const userToken = getUserToken(testUser, 'empleado');
     await injectSession(userPage, testUser, 'empleado', userToken);
 
     // Ir al admin y verificar que el panel cargó
@@ -156,9 +96,9 @@ test.describe('Invalidación de Sesiones Globales y Seguridad', () => {
     const adminContext = await browser.newContext();
     const adminPage = await adminContext.newPage();
     
-    // Inyectar sesión de superadmin usando token con versión correcta
+    // Inyectar sesión de owner/superadmin usando token con versión correcta desde D1
     const adminToken = await getAdminToken();
-    const adminUserData = { username: SUPERADMIN, role: 'superadmin' };
+    const adminUserData = { username: SUPERADMIN, role: 'owner', isProtected: true };
     await adminPage.goto('/');
     
     const adminUrl = new URL(adminPage.url());
@@ -211,7 +151,7 @@ test.describe('Invalidación de Sesiones Globales y Seguridad', () => {
     const userPage = await userContext.newPage();
     
     // Inyectar sesión del usuario de prueba (evita el rate limiter del login)
-    const userToken = await getUserToken(testUser, 'empleado');
+    const userToken = getUserToken(testUser, 'empleado');
     await injectSession(userPage, testUser, 'empleado', userToken);
 
     // Ir al admin y verificar que el panel cargó
@@ -222,9 +162,9 @@ test.describe('Invalidación de Sesiones Globales y Seguridad', () => {
     const adminContext = await browser.newContext();
     const adminPage = await adminContext.newPage();
     
-    // Inyectar sesión del superadmin (evita el rate limiter del login)
+    // Inyectar sesión del owner/superadmin (evita el rate limiter del login)
     const adminToken = await getAdminToken();
-    await injectSession(adminPage, SUPERADMIN, 'superadmin', adminToken);
+    await injectSession(adminPage, SUPERADMIN, 'owner', adminToken);
     await adminPage.goto('/admin');
     
     const listResponsePromise2 = adminPage.waitForResponse(response => response.url().includes('/api/users/list') && (response.status() === 200 || response.status() === 304));
@@ -258,8 +198,8 @@ test.describe('Invalidación de Sesiones Globales y Seguridad', () => {
     });
     expect(resForbidden.status()).toBe(403);
     
-    // 2. Superadmin se fuerza el cierre de sesión a sí mismo (permitido)
-    const adminToken = await getAdminToken();
+    // 2. Owner/Superadmin se fuerza el cierre de sesión a sí mismo (permitido)
+    const adminToken = await getAdminToken(request);
     const resSelf = await request.post('/api/users/force-logout', {
       headers: { Authorization: `Bearer ${adminToken}` },
       data: { username: SUPERADMIN }
@@ -269,44 +209,37 @@ test.describe('Invalidación de Sesiones Globales y Seguridad', () => {
     expect(jsonSelf.success).toBe(true);
   });
 
-  test('Test de Integración de Preservación de TTLs en Upstash Redis', async ({ request }) => {
-    const adminToken = await getAdminToken();
+  test('Test de Integración de Preservación de TTL de 30 días en Cloudflare D1', async ({ request }) => {
+    const adminToken = await getAdminToken(request);
     
-    // 1. Activar el TTL manualmente enviando logout request para el usuario
+    // 1. Activar inactive_purge_at (+30 días) enviando logout request para el usuario
     const userToken = generateToken(testUser, 'empleado', 1);
-    await request.post('/api/auth/logout', {
+    const logoutRes = await request.post('/api/auth/logout', {
       headers: { Authorization: `Bearer ${userToken}` }
     });
+    expect(logoutRes.ok()).toBeTruthy();
 
-    // 2. Verificar el TTL directamente en KV a través del REST API de Upstash
-    const upstashUrl = process.env.UPSTASH_REDIS_REST_URL;
-    const upstashToken = process.env.UPSTASH_REDIS_REST_TOKEN;
-    
-    const resTtl1 = await request.get(`${upstashUrl}/ttl/user:${testUser}`, {
-      headers: { Authorization: `Bearer ${upstashToken}` }
-    });
-    const ttl1Data = await resTtl1.json();
-    const ttl1 = ttl1Data.result; // El TTL en segundos
-    
-    expect(ttl1).toBeGreaterThan(0); // Debe tener un TTL activo
-    
-    // 3. Simular un force-logout que actualizará el tokenVersion
+    // 2. Verificar inactive_purge_at directamente en Cloudflare D1 (staff_users)
+    const rowAfterLogout = getStaffUserFromD1(testUser);
+    expect(rowAfterLogout).not.toBeNull();
+    expect(rowAfterLogout?.inactive_purge_at).toBeTruthy();
+    const purgeMs1 = new Date(rowAfterLogout!.inactive_purge_at!).getTime();
+    const expectedMs = Date.now() + 30 * 24 * 60 * 60 * 1000;
+    expect(Math.abs(purgeMs1 - expectedMs)).toBeLessThan(60_000);
+    const versionAfterLogout = rowAfterLogout!.token_version;
+
+    // 3. Simular un force-logout que incrementará token_version sin borrar inactive_purge_at
     const resForce = await request.post('/api/users/force-logout', {
       headers: { Authorization: `Bearer ${adminToken}` },
       data: { username: testUser }
     });
     expect(resForce.ok()).toBeTruthy();
-    
-    // 4. Verificar que el TTL sigue siendo aproximadamente el mismo
-    const resTtl2 = await request.get(`${upstashUrl}/ttl/user:${testUser}`, {
-      headers: { Authorization: `Bearer ${upstashToken}` }
-    });
-    const ttl2Data = await resTtl2.json();
-    const ttl2 = ttl2Data.result;
-    
-    // Debe preservarlo y solo restarle el tiempo ínfimo que tomó la ejecución (usualmente 0 o 1 segundo de diferencia)
-    expect(ttl2).toBeGreaterThan(0);
-    expect(Math.abs(ttl1 - ttl2)).toBeLessThan(5); // Margen de 5 segundos
+
+    // 4. Verificar que token_version subió e inactive_purge_at se preservó intacto
+    const rowAfterForce = getStaffUserFromD1(testUser);
+    expect(rowAfterForce).not.toBeNull();
+    expect(rowAfterForce!.token_version).toBe(versionAfterLogout + 1);
+    expect(rowAfterForce!.inactive_purge_at).toBe(rowAfterLogout!.inactive_purge_at);
   });
 
 });
