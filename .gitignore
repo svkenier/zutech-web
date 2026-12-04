@@ -37,3 +37,4 @@ docs/audits/*.json
 
 # Vuerd Database Diagrams
 *.vuerd.json
+repomix-zutech.md
