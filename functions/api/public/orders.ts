@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { getOrderRateLimit, checkRateLimit } from '../../../src/core/auth/rate-limit.js';
+import { getOrderRateLimit, checkD1RateLimit } from '../../../src/core/auth/d1RateLimit.js';
 import type { Env } from '../../../src/core/auth/auth.js';
 import { round2 } from '../../../src/core/utils/math.js';
 
@@ -64,7 +64,7 @@ export const onRequest: PagesFunction<Env> = async (context) => {
 
   try {
     const ip = request.headers.get('cf-connecting-ip') ?? '127.0.0.1';
-    const limitRes = await checkRateLimit(getOrderRateLimit(env), ip);
+    const limitRes = await checkD1RateLimit(getOrderRateLimit(env), ip);
     
     if (!limitRes.success) {
       return new Response(JSON.stringify({ error: 'Demasiadas peticiones. Intenta más tarde.' }), { 

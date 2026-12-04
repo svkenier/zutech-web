@@ -1,6 +1,6 @@
-import { getAuthRateLimit, checkRateLimit } from '../../../src/core/auth/rate-limit.js';
-import { signToken, verifyToken, getAuthPayload, type Env } from '../../../src/core/auth/auth.js';
-import { getUser, updateLastLogin, activateTTL, cancelTTL, listUsers, setUser, updateUserPreservingTTL } from '../../../src/core/auth/kv.js';
+import { getAuthRateLimit, checkD1RateLimit } from '../../../src/core/auth/d1RateLimit.js';
+import { signToken, getAuthPayload, type Env } from '../../../src/core/auth/auth.js';
+import { getUser, activateTTL, cancelTTL, listUsers, setUser, updateUserPreservingTTL } from '../../../src/core/auth/staffStore.js';
 import { verifyPassword, hashPassword } from '../../../src/core/auth/crypto.js';
 
 async function timingSafeEqual(a: string, b: string): Promise<boolean> {
@@ -34,7 +34,7 @@ async function handleLogin(request: Request, env: Env) {
     await ensureSeeder(env);
   } catch (err) {
     if (err && (err as any).name === 'ConfigurationError') {
-      console.error('[Upstash Config Error]:', err);
+      console.error('[D1 Auth Config Error]:', err);
       return new Response(JSON.stringify({
         ok: false,
         error: 'Servicio de autenticación no disponible temporalmente'
@@ -44,7 +44,7 @@ async function handleLogin(request: Request, env: Env) {
   }
 
   const ip = request.headers.get('cf-connecting-ip') ?? '127.0.0.1';
-  const limitRes = await checkRateLimit(getAuthRateLimit(env), ip);
+  const limitRes = await checkD1RateLimit(getAuthRateLimit(env), ip);
 
   if (!limitRes.success) {
     return new Response(JSON.stringify({ error: 'Demasiados intentos. Intenta más tarde.' }), { 
@@ -86,7 +86,7 @@ async function handleLogin(request: Request, env: Env) {
       valid = true;
       const newHash = await hashPassword(password);
       if (!user) {
-        console.log('[Auth Debug] Fallback activado: cuenta owner ausente/expirada en Redis. Restaurando...');
+        console.log('[Auth Debug] Fallback activado: cuenta owner ausente/expirada en D1. Restaurando...');
         const nowIso = new Date().toISOString();
         user = {
           username: envUser,
@@ -100,7 +100,7 @@ async function handleLogin(request: Request, env: Env) {
         };
         await setUser(user, env);
       } else {
-        console.log('[Auth Debug] Fallback activado: ADMIN_PASSWORD coincide. Resincronizando hash en Redis...');
+        console.log('[Auth Debug] Fallback activado: ADMIN_PASSWORD coincide. Resincronizando hash en D1...');
         await updateUserPreservingTTL(usernameClean, { password_hash: newHash, isProtected: true }, env);
       }
     }

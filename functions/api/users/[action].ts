@@ -1,5 +1,5 @@
 import { getAuthPayload, signToken, type Env } from '../../../src/core/auth/auth.js';
-import { listUsers, setUser, deleteUser, getUser, updateUserPreservingTTL } from '../../../src/core/auth/kv.js';
+import { listUsers, setUser, deleteUser, getUser, updateUserPreservingTTL } from '../../../src/core/auth/staffStore.js';
 import { hashPassword, verifyPassword } from '../../../src/core/auth/crypto.js';
 import { canManage, canCreateRole, type CreateUserRequest, type ResetPasswordRequest, type UserRole } from '../../../src/core/types/user.js';
 

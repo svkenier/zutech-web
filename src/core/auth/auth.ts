@@ -6,7 +6,7 @@
 import jwt from 'jsonwebtoken';
 import type { D1Database, R2Bucket } from '@cloudflare/workers-types';
 import type { JWTPayload, UserRole } from '../types/user.js';
-import { getUser } from './kv.js';
+import { getUser } from './staffStore.js';
 
 export interface Env {
   JWT_SECRET: string;

@@ -1,4 +1,4 @@
-import { getPublicRateLimit, checkRateLimit } from '../../../../src/core/auth/rate-limit.js';
+import { getPublicRateLimit, checkD1RateLimit } from '../../../../src/core/auth/d1RateLimit.js';
 import type { Env } from '../../../../src/core/auth/auth.js';
 
 export const onRequest: PagesFunction<Env> = async (context) => {
@@ -17,7 +17,7 @@ export const onRequest: PagesFunction<Env> = async (context) => {
 
   try {
     const ip = request.headers.get('cf-connecting-ip') ?? '127.0.0.1';
-    const limitRes = await checkRateLimit(getPublicRateLimit(env), ip);
+    const limitRes = await checkD1RateLimit(getPublicRateLimit(env), ip);
     
     const headers = new Headers();
     headers.set('X-RateLimit-Limit', limitRes.limit.toString());

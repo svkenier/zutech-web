@@ -1,5 +1,5 @@
 import { getFileWithETag } from '../../../src/core/storage/r2.js';
-import { getPublicRateLimit, checkRateLimit } from '../../../src/core/auth/rate-limit.js';
+import { getPublicRateLimit, checkD1RateLimit } from '../../../src/core/auth/d1RateLimit.js';
 import type { Env } from '../../../src/core/auth/auth.js';
 
 const ALLOWED_PUBLIC_COLLECTIONS = new Set(['products', 'categories', 'brands']);
@@ -24,7 +24,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
 
   try {
     const ip = request.headers.get('cf-connecting-ip') ?? '127.0.0.1';
-    const limitRes = await checkRateLimit(getPublicRateLimit(env), ip);
+    const limitRes = await checkD1RateLimit(getPublicRateLimit(env), ip);
     
     const headers = new Headers();
     headers.set('X-RateLimit-Limit', limitRes.limit.toString());

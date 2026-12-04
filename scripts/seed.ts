@@ -24,58 +24,17 @@ if (fs.existsSync(devVarsPath)) {
   }
 }
 
-const reqVars = [
-  'UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 
-  'ADMIN_USER', 'ADMIN_PASSWORD'
-];
+const reqVars = ['ADMIN_USER', 'ADMIN_PASSWORD', 'JWT_SECRET'];
 
 const missing = reqVars.filter(v => !process.env[v]);
 if (missing.length > 0) {
-  console.log(`[Seed]: Faltan credenciales (${missing.join(', ')}). Omitiendo sembrado.`);
+  console.log(`[Seed]: Faltan variables requeridas (${missing.join(', ')}). Verifica .dev.vars o Cloudflare Pages Env.`);
   process.exit(0);
 }
 
-// Simulamos el entorno para que las funciones del core funcionen
-const env = process.env as any;
-
-const PRODUCTS_JSON_PATH = 'data/products.json';
-import { listUsers, setUser } from '../src/core/auth/kv.js';
-import { hashPassword } from '../src/core/auth/crypto.js';
-
-async function seedRedis() {
-  try {
-    const users = await listUsers(env);
-    if (users.length > 0) {
-      console.log('[Seed Redis]: Usuario administrador existente. Omitiendo sembrado.');
-      return;
-    }
-    
-    const hashed = await hashPassword(env.ADMIN_PASSWORD);
-    await setUser({
-      username: env.ADMIN_USER,
-      password_hash: hashed,
-      role: 'owner',
-      tokenVersion: 1,
-      last_login: new Date().toISOString(),
-      created_by: 'system-seeder',
-      created_at: new Date().toISOString(),
-      isProtected: true
-    }, env);
-    
-    console.log('[Seed Redis]: Administrador sembrado exitosamente.');
-  } catch (err) {
-    if (err instanceof Error) {
-      console.error('[Seed Redis Error]:', err.message);
-    } else {
-      console.error('[Seed Redis Error]:', err);
-    }
-  }
-}
-
 async function run() {
-  console.log('[Seed]: Iniciando comprobación de estado de bases de datos...');
-  await seedRedis();
-  console.log('[Seed]: Comprobación finalizada.');
+  console.log('[Seed]: Variables de autenticación verificadas (ADMIN_USER, ADMIN_PASSWORD, JWT_SECRET).');
+  console.log('[Seed]: El sembrado automático de la cuenta owner en Cloudflare D1 (staff_users) lo ejecuta ensureSeeder al primer POST /api/auth/login.');
 }
 
 run();
