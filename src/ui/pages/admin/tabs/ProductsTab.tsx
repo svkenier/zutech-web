@@ -57,8 +57,8 @@ export default function ProductsTab({ showToast }: ProductsTabProps) {
         : (res as { records: BaseRecord[] }).records ?? [];
 
       records.sort((a, b) => {
-        const aDestacado = Boolean(a.attributes?.destacado);
-        const bDestacado = Boolean(b.attributes?.destacado);
+        const aDestacado = Boolean(a.attributes?.featured);
+        const bDestacado = Boolean(b.attributes?.featured);
         if (aDestacado && !bDestacado) return -1;
         if (!aDestacado && bDestacado) return 1;
         return 0;

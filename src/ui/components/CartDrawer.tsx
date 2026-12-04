@@ -35,6 +35,14 @@ import { useFormik } from 'formik';
 import * as Yup from 'yup';
 import { getCheckoutUrl, openWhatsApp } from '@ui/utils/whatsapp';
 
+const PAYMENT_METHOD_LABELS: Record<string, string> = {
+  pago_movil: 'Pago Móvil',
+  transferencia: 'Transferencia Bancaria',
+  zelle: 'Zelle',
+  binance: 'Binance Pay (USDT)',
+  efectivo: 'Dólares en Efectivo',
+};
+
 const validationSchema = Yup.object({
   name: Yup.string().min(3, 'El nombre completo es requerido').required('El nombre completo es requerido'),
   phone: Yup.string().matches(/^[0-9+\-\s()]+$/, 'Ingresa un número de contacto válido').min(7, 'Ingresa un número de contacto válido').required('Ingresa un número de contacto válido'),
@@ -89,7 +97,7 @@ export default function CartDrawer() {
           }
           
           let paymentInstructions = '';
-          if (values.paymentMethod !== 'Dólares en Efectivo') {
+          if (values.paymentMethod !== 'efectivo') {
               paymentInstructions = `*Por favor, adjunta tu comprobante de pago por aquí para procesar tu orden.*`;
           } else {
               paymentInstructions = `*Pago en efectivo al retirar en tienda.*`;
@@ -100,7 +108,7 @@ export default function CartDrawer() {
             name: values.name,
             phone: values.phone,
             deliveryMethod: values.deliveryMethod === 'pickup' ? 'Retiro en Tienda' : 'Delivery',
-            paymentMethod: values.paymentMethod,
+            paymentMethod: PAYMENT_METHOD_LABELS[values.paymentMethod] ?? values.paymentMethod,
             itemsText,
             total: subtotal.toFixed(2),
             deliveryInstructions,
@@ -126,7 +134,7 @@ export default function CartDrawer() {
   });
 
   useEffect(() => {
-    if (formik.values.deliveryMethod === 'delivery' && formik.values.paymentMethod === 'Dólares en Efectivo') {
+    if (formik.values.deliveryMethod === 'delivery' && formik.values.paymentMethod === 'efectivo') {
       formik.setFieldValue('paymentMethod', '');
     }
   }, [formik.values.deliveryMethod, formik.values.paymentMethod, formik.setFieldValue]);
@@ -218,12 +226,12 @@ export default function CartDrawer() {
                   onChange={formik.handleChange}
                   onBlur={formik.handleBlur}
                 >
-                  <MenuItem value="Pago Móvil">Pago Móvil</MenuItem>
-                  <MenuItem value="Transferencia Bancaria">Transferencia Bancaria</MenuItem>
-                  <MenuItem value="Zelle">Zelle</MenuItem>
-                  <MenuItem value="Binance Pay (USDT)">Binance Pay (USDT)</MenuItem>
+                  <MenuItem value="pago_movil">Pago Móvil</MenuItem>
+                  <MenuItem value="transferencia">Transferencia Bancaria</MenuItem>
+                  <MenuItem value="zelle">Zelle</MenuItem>
+                  <MenuItem value="binance">Binance Pay (USDT)</MenuItem>
                   {formik.values.deliveryMethod === 'pickup' && (
-                    <MenuItem value="Dólares en Efectivo">Dólares en Efectivo</MenuItem>
+                    <MenuItem value="efectivo">Dólares en Efectivo</MenuItem>
                   )}
                 </Select>
                 {formik.touched.paymentMethod && formik.errors.paymentMethod && (
@@ -296,13 +304,13 @@ export default function CartDrawer() {
               <strong>Costo de Delivery:</strong> No está incluido en este monto. Se cotizará con la tienda por WhatsApp según la ubicación exacta que compartas por el chat (costo adicional).
             </Typography>
           )}
-          {checkoutMode && ['Pago Móvil', 'Transferencia Bancaria', 'Zelle', 'Binance Pay (USDT)'].includes(formik.values.paymentMethod) && (
+          {checkoutMode && ['pago_movil', 'transferencia', 'zelle', 'binance'].includes(formik.values.paymentMethod) && (
             <Typography variant="caption" color="info.dark" sx={{ display: 'block', mb: 2, lineHeight: 1.3, fontWeight: 600, p: 1, borderRadius: 1, backgroundColor: 'rgba(2, 136, 209, 0.1)' }}>
               <ReceiptLongOutlinedIcon sx={{ fontSize: 18, mr: 0.75, verticalAlign: 'text-bottom' }} />
               <strong>Comprobante de pago:</strong> Recuerda que para procesar y validar tu orden es indispensable adjuntar la captura del comprobante de pago por el chat de WhatsApp una vez enviado el pedido.
             </Typography>
           )}
-          {checkoutMode && formik.values.paymentMethod === 'Dólares en Efectivo' && (
+          {checkoutMode && formik.values.paymentMethod === 'efectivo' && (
             <Typography variant="caption" color="success.dark" sx={{ display: 'block', mb: 2, lineHeight: 1.3, fontWeight: 600, p: 1, borderRadius: 1, backgroundColor: 'rgba(46, 125, 50, 0.1)' }}>
               <PaymentsOutlinedIcon sx={{ fontSize: 18, mr: 0.75, verticalAlign: 'text-bottom' }} />
               <strong>Pago en tienda:</strong> Pagarás el monto exacto en efectivo al momento de retirar tu pedido en la tienda física.

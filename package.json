@@ -11,7 +11,7 @@
     "prebuild": "tsx scripts/seed.ts",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "test": "oxlint && tsc --noEmit",
+    "test": "oxlint && tsc -b --noEmit",
     "preview": "vite preview",
     "preview:pages": "wrangler pages dev ./dist --compatibility-flags=nodejs_compat",
     "predeploy": "node scripts/check-deploy.mjs",

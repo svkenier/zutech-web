@@ -21,7 +21,7 @@ export const onRequest: PagesFunction = async (context) => {
     newHeaders.set('X-Content-Type-Options', 'nosniff');
     newHeaders.set('X-Frame-Options', 'DENY');
     newHeaders.set('Referrer-Policy', 'strict-origin-when-cross-origin');
-    newHeaders.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    newHeaders.set('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
     newHeaders.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
 
     return new Response(response.body, {

@@ -1,6 +1,6 @@
-import { getAuthPayload, type Env } from '../../../src/core/auth/auth.js';
+import { getAuthPayload, signToken, type Env } from '../../../src/core/auth/auth.js';
 import { listUsers, setUser, deleteUser, getUser, updateUserPreservingTTL } from '../../../src/core/auth/kv.js';
-import { hashPassword } from '../../../src/core/auth/crypto.js';
+import { hashPassword, verifyPassword } from '../../../src/core/auth/crypto.js';
 import { canManage, canCreateRole, type CreateUserRequest, type ResetPasswordRequest, type UserRole } from '../../../src/core/types/user.js';
 
 export async function onRequest(context: any) {
@@ -63,13 +63,14 @@ export async function onRequest(context: any) {
     }
 
     if (request.method === 'DELETE' && action === 'delete') {
-      const body = await request.json() as { username: string };
-      if (!body.username) return new Response(JSON.stringify({ error: 'Bad Request' }), { status: 400 });
+      const body = await request.json() as { username?: string; target_username?: string };
+      const targetUsername = (body.username ?? body.target_username ?? '').trim().toLowerCase();
+      if (!targetUsername) return new Response(JSON.stringify({ error: 'Bad Request' }), { status: 400 });
 
-      const target = await getUser(body.username, env);
+      const target = await getUser(targetUsername, env);
       if (!target) return new Response(JSON.stringify({ error: 'Not Found' }), { status: 404 });
       
-      if (target.isProtected || (env.ADMIN_USER && body.username === env.ADMIN_USER)) {
+      if (target.isProtected || (env.ADMIN_USER && targetUsername === env.ADMIN_USER.trim().toLowerCase())) {
         return new Response(JSON.stringify({ error: 'Forbidden: Cannot delete a protected user' }), { status: 403 });
       }
 
@@ -85,7 +86,7 @@ export async function onRequest(context: any) {
         return new Response(JSON.stringify({ error: 'Forbidden: Insufficient role to manage this user' }), { status: 403 });
       }
 
-      await deleteUser(body.username, env);
+      await deleteUser(targetUsername, env);
       return new Response(JSON.stringify({ success: true }), { headers: { 'Content-Type': 'application/json' } });
     }
 
@@ -153,18 +154,58 @@ export async function onRequest(context: any) {
       return new Response(JSON.stringify({ success: true }), { headers: { 'Content-Type': 'application/json' } });
     }
     
-    if (request.method === 'POST' && action === 'force-logout') {
-      const body = await request.json() as { username: string };
-      if (!body.username) return new Response(JSON.stringify({ error: 'Bad Request' }), { status: 400 });
+    if (request.method === 'POST' && action === 'change-password') {
+      const body = await request.json() as { current_password?: string; new_password?: string };
+      if (!body.current_password || !body.new_password || body.new_password.length < 8) {
+        return new Response(JSON.stringify({ error: 'Se requiere la contraseña actual y una nueva de al menos 8 caracteres' }), {
+          status: 400,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
 
-      const target = await getUser(body.username, env);
+      const target = await getUser(payload.sub, env);
+      if (!target) {
+        return new Response(JSON.stringify({ error: 'Not Found' }), {
+          status: 404,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      const isValidCurrent = await verifyPassword(body.current_password, target.password_hash);
+      if (!isValidCurrent) {
+        return new Response(JSON.stringify({ error: 'La contraseña actual es incorrecta' }), {
+          status: 401,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      const nextVersion = (target.tokenVersion || 1) + 1;
+      const hashed = await hashPassword(body.new_password);
+      await updateUserPreservingTTL(payload.sub, { password_hash: hashed, tokenVersion: nextVersion }, env);
+
+      const newToken = signToken(target.username, target.role, nextVersion, env);
+      const isHttps = new URL(request.url).protocol === 'https:';
+      const secureAttr = isHttps ? '; Secure' : '';
+      const headers = new Headers({
+        'Content-Type': 'application/json',
+        'Set-Cookie': `auth_session_token=${newToken}; HttpOnly; Path=/; Max-Age=604800; SameSite=Strict${secureAttr}`,
+      });
+      return new Response(JSON.stringify({ success: true }), { status: 200, headers });
+    }
+
+    if (request.method === 'POST' && action === 'force-logout') {
+      const body = await request.json() as { username?: string; target_username?: string };
+      const targetUsername = (body.username ?? body.target_username ?? '').trim().toLowerCase();
+      if (!targetUsername) return new Response(JSON.stringify({ error: 'Bad Request' }), { status: 400 });
+
+      const target = await getUser(targetUsername, env);
       if (!target) return new Response(JSON.stringify({ error: 'Not Found' }), { status: 404 });
 
-      if (actorRole !== 'owner') {
+      if (actorRole !== 'owner' && actorRole !== 'superadmin') {
         return new Response(JSON.stringify({ error: 'Forbidden: Only owner can force-logout' }), { status: 403 });
       }
 
-      await updateUserPreservingTTL(body.username, { tokenVersion: (target.tokenVersion || 1) + 1 }, env);
+      await updateUserPreservingTTL(targetUsername, { tokenVersion: (target.tokenVersion || 1) + 1 }, env);
       return new Response(JSON.stringify({ success: true }), { headers: { 'Content-Type': 'application/json' } });
     }
 

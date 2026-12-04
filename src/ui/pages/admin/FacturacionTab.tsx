@@ -169,7 +169,8 @@ export default function FacturacionTab({ showToast }: { showToast: (m: string, s
     try {
       const res = await fetch('/api/admin/orders/export-purge', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${localStorage.getItem('token')}` },
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'export' })
       });
       if (!res.ok) throw new Error(await res.text());
@@ -303,7 +304,7 @@ export default function FacturacionTab({ showToast }: { showToast: (m: string, s
                   <MenuItem value="efectivo">Efectivo USD</MenuItem>
                   <MenuItem value="pago_movil">Pago Móvil</MenuItem>
                   <MenuItem value="zelle">Zelle</MenuItem>
-                  <MenuItem value="punto_de_venta">Punto de Venta</MenuItem>
+                  <MenuItem value="binance">Binance Pay</MenuItem>
                   <MenuItem value="transferencia">Transferencia</MenuItem>
                 </Select>
               </FormControl>

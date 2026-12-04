@@ -2,8 +2,89 @@ import { getAuthPayload } from '../../../../src/core/auth/auth.js';
 import type { Env } from '../../../../src/core/auth/auth.js';
 import { putFile, deleteFile, extractPathFromCdnUrl } from '../../../../src/core/storage/r2.js';
 import { ROLE_HIERARCHY, type UserRole } from '../../../../src/core/types/user.js';
+import { round2 } from '../../../../src/core/utils/math.js';
 
 const ALLOWED_MIMES = new Set(['image/webp', 'image/jpeg', 'image/png']);
+const MAX_BASE64_LEN = 10 * 1024 * 1024; // ~7MB decodificados
+
+function normalizeSkuSegment(str: string): string {
+  return (str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9]/g, '')
+    .trim();
+}
+
+async function generateShortHash(text: string): Promise<string> {
+  const msgUint8 = new TextEncoder().encode(text);
+  const hashBuffer = await crypto.subtle.digest('SHA-256', msgUint8);
+  const hashArray = Array.from(new Uint8Array(hashBuffer));
+  return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('').substring(0, 6).toUpperCase();
+}
+
+async function generateUniqueSku(
+  db: D1Database,
+  category: string,
+  brand: string,
+  title: string,
+  explicitSku?: string
+): Promise<string> {
+  const trimmedExplicit = explicitSku?.trim();
+  if (trimmedExplicit) return trimmedExplicit;
+
+  const catPrefix = (normalizeSkuSegment(category).substring(0, 3) || 'GEN').toUpperCase();
+  const brandPrefix = (normalizeSkuSegment(brand).substring(0, 3) || 'GEN').toUpperCase();
+  const titleHash = await generateShortHash(title.toLowerCase().trim());
+  const baseSku = `${catPrefix}-${brandPrefix}-${titleHash}`;
+
+  const existing = await db.prepare(`SELECT id FROM products WHERE sku = ?`).bind(baseSku).first();
+  if (!existing) return baseSku;
+
+  const suffix = crypto.randomUUID().substring(0, 4).toUpperCase();
+  return `${baseSku}-${suffix}`;
+}
+
+async function uploadProductImageToR2(
+  env: Env,
+  r2Path: string,
+  rawInput: ArrayBuffer | string
+): Promise<{ ok: true; path: string } | { ok: false; status: number; error: string }> {
+  let fileContent: ArrayBuffer | string = rawInput;
+  if (typeof fileContent === 'string' && fileContent.length > MAX_BASE64_LEN) {
+    return { ok: false, status: 413, error: 'La imagen excede el límite permitido' };
+  }
+
+  let mimeType = 'image/webp';
+  if (typeof fileContent === 'string') {
+    let base64Data = fileContent;
+    if (fileContent.startsWith('data:')) {
+      const parts = fileContent.split(',');
+      const mimeMatch = parts[0].match(/:(.*?);/);
+      if (mimeMatch && ALLOWED_MIMES.has(mimeMatch[1])) {
+        mimeType = mimeMatch[1];
+      }
+      base64Data = parts[1] || '';
+    }
+    const bstr = atob(base64Data);
+    const u8arr = new Uint8Array(bstr.length);
+    for (let i = 0; i < bstr.length; i++) {
+      u8arr[i] = bstr.charCodeAt(i);
+    }
+    fileContent = u8arr.buffer;
+  }
+
+  const uploaded = await putFile(env, r2Path, fileContent, mimeType);
+  if (!uploaded) {
+    return { ok: false, status: 502, error: 'Error al subir la imagen a R2: el bucket rechazó la escritura' };
+  }
+  return { ok: true, path: r2Path };
+}
+
+function serializeSpecs(rawSpecs: unknown): string {
+  if (typeof rawSpecs === 'string') return rawSpecs;
+  if (rawSpecs && typeof rawSpecs === 'object') return JSON.stringify(rawSpecs);
+  return '';
+}
 
 export const onRequestOptions: PagesFunction<Env> = async () => {
   return new Response(null, { status: 204 });
@@ -24,41 +105,17 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     let finalImageUrl = body.main_image || '';
 
     if (body.main_image_base64) {
-      const MAX_BASE64_LEN = 10 * 1024 * 1024; // ~7MB decodificados
-      let fileContent: ArrayBuffer | string = body.main_image_base64;
-      if (typeof fileContent === 'string' && fileContent.length > MAX_BASE64_LEN) {
-        return new Response(JSON.stringify({ error: 'La imagen excede el límite permitido' }), {
-          status: 413,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      }
-
+      const uniqueSuffix = Math.random().toString(36).substring(7);
+      const r2Path = `products/${id}-${uniqueSuffix}.webp`;
       try {
-        const uniqueSuffix = Math.random().toString(36).substring(7);
-        const r2Path = `products/${id}-${uniqueSuffix}.webp`;
-        
-        let mimeType = 'image/webp';
-        if (typeof fileContent === 'string') {
-          let base64Data: string = fileContent;
-          if (fileContent.startsWith('data:')) {
-            const parts = fileContent.split(',');
-            const mimeMatch = parts[0].match(/:(.*?);/);
-            if (mimeMatch && ALLOWED_MIMES.has(mimeMatch[1])) {
-              mimeType = mimeMatch[1];
-            }
-            base64Data = parts[1] || '';
-          }
-          // Decodificar a ArrayBuffer binario real para R2:
-          const bstr = atob(base64Data);
-          const u8arr = new Uint8Array(bstr.length);
-          for (let i = 0; i < bstr.length; i++) {
-            u8arr[i] = bstr.charCodeAt(i);
-          }
-          fileContent = u8arr.buffer;
+        const uploadRes = await uploadProductImageToR2(env, r2Path, body.main_image_base64);
+        if (!uploadRes.ok) {
+          return new Response(JSON.stringify({ error: uploadRes.error }), {
+            status: uploadRes.status,
+            headers: { 'Content-Type': 'application/json' },
+          });
         }
-
-        await putFile(env, r2Path, fileContent, mimeType);
-        finalImageUrl = r2Path;
+        finalImageUrl = uploadRes.path;
       } catch (err: any) {
         console.error('[Admin Products POST] R2 Upload Error:', err);
         return new Response(JSON.stringify({ error: `Error al subir la imagen a R2: ${err.message}` }), { status: 502, headers: { 'Content-Type': 'application/json' } });
@@ -66,32 +123,42 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     }
 
     let brandId: string | null = null;
-    if (body.attributes?.brand) {
-      const bName = body.attributes.brand.trim();
-      await env.DB.prepare(`INSERT OR IGNORE INTO brands (id, name) VALUES (?, ?)`).bind(crypto.randomUUID(), bName).run();
-      const bRow = await env.DB.prepare(`SELECT id FROM brands WHERE name = ?`).bind(bName).first() as {id:string} | null;
+    const brandName = typeof body.attributes?.brand === 'string' ? body.attributes.brand.trim() : '';
+    if (brandName) {
+      await env.DB.prepare(`INSERT OR IGNORE INTO brands (id, name) VALUES (?, ?)`).bind(crypto.randomUUID(), brandName).run();
+      const bRow = await env.DB.prepare(`SELECT id FROM brands WHERE name = ?`).bind(brandName).first() as {id:string} | null;
       if (bRow) brandId = bRow.id;
     }
 
+    const sku = await generateUniqueSku(
+      env.DB,
+      body.attributes?.category || '',
+      brandName,
+      body.title || '',
+      body.sku || body.attributes?.sku
+    );
+    const safePrice = round2(Math.max(0, Number(body.attributes?.price) || 0));
+
     await env.DB.prepare(`
-      INSERT INTO products (id, title, brand_id, category, price, in_stock, featured, image_url, specs, description, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO products (id, sku, title, brand_id, category, price, in_stock, featured, image_url, specs, description, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).bind(
       id,
+      sku,
       body.title,
       brandId,
       body.attributes?.category || '',
-      Number(body.attributes?.price) || 0,
+      safePrice,
       body.attributes?.in_stock ? 1 : 0,
       body.attributes?.featured ? 1 : 0,
       finalImageUrl,
-      body.attributes?.specs || '',
+      serializeSpecs(body.attributes?.specs),
       body.description || '',
       now,
       now
     ).run();
 
-    return new Response(JSON.stringify({ success: true, id }), { status: 201, headers: { 'Content-Type': 'application/json' } });
+    return new Response(JSON.stringify({ success: true, id, sku }), { status: 201, headers: { 'Content-Type': 'application/json' } });
   } catch (e: any) {
     console.error('Error in Admin Products POST:', e);
     return new Response(JSON.stringify({ error: 'Error interno del servidor' }), { status: 500, headers: { 'Content-Type': 'application/json' } });
@@ -132,42 +199,18 @@ export const onRequestPut: PagesFunction<Env> = async (context) => {
     let finalImageUrl = body.main_image;
 
     if (body.main_image_base64) {
-      const MAX_BASE64_LEN = 10 * 1024 * 1024; // ~7MB decodificados
-      let fileContent: ArrayBuffer | string = body.main_image_base64;
-      if (typeof fileContent === 'string' && fileContent.length > MAX_BASE64_LEN) {
-        return new Response(JSON.stringify({ error: 'La imagen excede el límite permitido' }), {
-          status: 413,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      }
-
+      const uniqueSuffix = Math.random().toString(36).substring(7);
+      const r2Path = `products/${prodId}-${Date.now()}-${uniqueSuffix}.webp`;
       try {
-        const uniqueSuffix = Math.random().toString(36).substring(7);
-        const r2Path = `products/${prodId}-${Date.now()}-${uniqueSuffix}.webp`;
-        
-        let mimeType = 'image/webp';
-        if (typeof fileContent === 'string') {
-          let base64Data: string = fileContent;
-          if (fileContent.startsWith('data:')) {
-            const parts = fileContent.split(',');
-            const mimeMatch = parts[0].match(/:(.*?);/);
-            if (mimeMatch && ALLOWED_MIMES.has(mimeMatch[1])) {
-              mimeType = mimeMatch[1];
-            }
-            base64Data = parts[1] || '';
-          }
-          // Decodificar a ArrayBuffer binario real para R2:
-          const bstr = atob(base64Data);
-          const u8arr = new Uint8Array(bstr.length);
-          for (let i = 0; i < bstr.length; i++) {
-            u8arr[i] = bstr.charCodeAt(i);
-          }
-          fileContent = u8arr.buffer;
+        const uploadRes = await uploadProductImageToR2(env, r2Path, body.main_image_base64);
+        if (!uploadRes.ok) {
+          return new Response(JSON.stringify({ error: uploadRes.error }), {
+            status: uploadRes.status,
+            headers: { 'Content-Type': 'application/json' },
+          });
         }
+        finalImageUrl = uploadRes.path;
 
-        await putFile(env, r2Path, fileContent, mimeType);
-        finalImageUrl = r2Path;
-        
         // 2. Eliminar la imagen antigua de R2
         if (existingImageUrl && existingImageUrl !== finalImageUrl) {
           const oldPath = extractPathFromCdnUrl(existingImageUrl);
@@ -182,6 +225,11 @@ export const onRequestPut: PagesFunction<Env> = async (context) => {
     }
 
     if (body.title !== undefined) { updates.push("title = ?"); values.push(body.title); }
+    if (body.sku !== undefined || body.attributes?.sku !== undefined) {
+      const nextSku = String(body.sku ?? body.attributes?.sku ?? '').trim() || null;
+      updates.push("sku = ?");
+      values.push(nextSku);
+    }
     if (body.attributes?.brand !== undefined) { 
       let brandId: string | null = null;
       if (body.attributes.brand) {
@@ -194,11 +242,11 @@ export const onRequestPut: PagesFunction<Env> = async (context) => {
       values.push(brandId); 
     }
     if (body.attributes?.category !== undefined) { updates.push("category = ?"); values.push(body.attributes.category); }
-    if (body.attributes?.price !== undefined) { updates.push("price = ?"); values.push(Number(body.attributes.price)); }
+    if (body.attributes?.price !== undefined) { updates.push("price = ?"); values.push(round2(Math.max(0, Number(body.attributes.price) || 0))); }
     if (body.attributes?.in_stock !== undefined) { updates.push("in_stock = ?"); values.push(body.attributes.in_stock ? 1 : 0); }
     if (body.attributes?.featured !== undefined) { updates.push("featured = ?"); values.push(body.attributes.featured ? 1 : 0); }
     if (finalImageUrl !== undefined) { updates.push("image_url = ?"); values.push(finalImageUrl); }
-    if (body.attributes?.specs !== undefined) { updates.push("specs = ?"); values.push(body.attributes.specs); }
+    if (body.attributes?.specs !== undefined) { updates.push("specs = ?"); values.push(serializeSpecs(body.attributes.specs)); }
     if (body.description !== undefined) { updates.push("description = ?"); values.push(body.description); }
 
     if (updates.length > 0) {

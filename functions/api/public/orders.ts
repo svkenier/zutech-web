@@ -3,6 +3,26 @@ import { getOrderRateLimit, checkRateLimit } from '../../../src/core/auth/rate-l
 import type { Env } from '../../../src/core/auth/auth.js';
 import { round2 } from '../../../src/core/utils/math.js';
 
+const PAYMENT_METHOD_ALIASES: Record<string, 'pago_movil' | 'transferencia' | 'zelle' | 'binance' | 'efectivo'> = {
+  pago_movil: 'pago_movil',
+  'pago móvil': 'pago_movil',
+  'pago movil': 'pago_movil',
+  transferencia: 'transferencia',
+  'transferencia bancaria': 'transferencia',
+  zelle: 'zelle',
+  binance: 'binance',
+  'binance pay': 'binance',
+  'binance pay (usdt)': 'binance',
+  efectivo: 'efectivo',
+  'dólares en efectivo': 'efectivo',
+  'dolares en efectivo': 'efectivo',
+};
+
+function normalizePaymentMethod(raw?: string): 'pago_movil' | 'transferencia' | 'zelle' | 'binance' | 'efectivo' | null {
+  if (!raw) return null;
+  return PAYMENT_METHOD_ALIASES[raw.trim().toLowerCase()] ?? null;
+}
+
 const OrderItemSchema = z.object({
   id: z.string(),
   title: z.string(),
@@ -142,6 +162,14 @@ export const onRequest: PagesFunction<Env> = async (context) => {
     const orderId = generateOrderId();
     const now = new Date().toISOString();
     const deliveryType = validData.delivery?.method || 'pickup';
+    const canonicalPaymentMethod = normalizePaymentMethod(validData.payment_method);
+
+    if (validData.payment_method && !canonicalPaymentMethod) {
+      return new Response(JSON.stringify({ error: 'Método de pago no válido' }), {
+        status: 400,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
 
     const insertOrderStmt = env.DB.prepare(`
       INSERT INTO orders (id, customer_name, customer_phone, delivery_type, payment_method, total, status, created_at, updated_at)
@@ -151,7 +179,7 @@ export const onRequest: PagesFunction<Env> = async (context) => {
       validData.client.name,
       validData.client.phone,
       deliveryType,
-      validData.payment_method || null,
+      canonicalPaymentMethod,
       realTotal,
       'pending',
       now,

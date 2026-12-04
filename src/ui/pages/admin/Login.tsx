@@ -27,6 +27,7 @@ import Visibility from '@mui/icons-material/Visibility';
 import VisibilityOff from '@mui/icons-material/VisibilityOff';
 import IconButton from '@mui/material/IconButton';
 import { alpha } from '@mui/material/styles';
+import axios from 'axios';
 import { useAuth } from '@ui/context/AuthContext';
 import { formatApiError } from '@core/api/client';
 import SEO from '@core/media/SEO';
@@ -38,7 +39,7 @@ interface LocationState {
 
 const validationSchema = Yup.object({
   username: Yup.string()
-    .matches(/^[a-z0-9_]+$/, 'Solo letras minúsculas, números y guiones bajos')
+    .matches(/^[a-zA-Z0-9_-]+$/, 'Solo letras, números, guiones y guiones bajos')
     .min(2, 'Debe tener al menos 2 caracteres')
     .required('El usuario es obligatorio'),
   password: Yup.string().required('La contraseña es obligatoria'),
@@ -68,7 +69,16 @@ export default function Login() {
         await login({ username: values.username.trim().toLowerCase(), password: values.password });
         navigate(from, { replace: true });
       } catch (err) {
-        setError(formatApiError(err, 'No se pudo iniciar sesión. Credenciales no válidas.'));
+        const status = axios.isAxiosError(err) ? err.response?.status : undefined;
+        const fallback =
+          status === 503
+            ? 'El servicio de autenticación no está disponible temporalmente.'
+            : status === 429
+              ? 'Demasiados intentos de acceso. Espera un minuto.'
+              : status && status >= 500
+                ? 'Error interno del servidor de autenticación.'
+                : 'No se pudo iniciar sesión. Credenciales no válidas.';
+        setError(formatApiError(err, fallback));
       } finally {
         setLoading(false);
       }
@@ -143,7 +153,7 @@ export default function Login() {
                 autoComplete="username"
                 autoFocus
                 size="small"
-                inputProps={{ pattern: '[a-z0-9_]+', minLength: 2 }}
+                inputProps={{ pattern: '[a-zA-Z0-9_-]+', minLength: 2 }}
                 InputProps={{
                   startAdornment: (
                     <InputAdornment position="start">

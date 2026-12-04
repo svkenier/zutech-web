@@ -44,6 +44,11 @@ export function getRedis(env: Env): Redis {
 const userKey = (username: string) => `user:${username}`;
 const USER_INDEX = 'user:index';
 
+function isRootAdmin(username: string, env: Env): boolean {
+  const envUser = (env.ADMIN_USER ?? '').replace(/^"|"$/g, '').trim().toLowerCase();
+  return Boolean(envUser && username.trim().toLowerCase() === envUser);
+}
+
 export async function getUser(username: string, env: Env): Promise<KVUser | null> {
   return getRedis(env).get<KVUser>(userKey(username));
 }
@@ -60,7 +65,7 @@ export async function setUser(user: KVUser, env: Env, ttl?: number): Promise<voi
 
 export async function deleteUser(username: string, env: Env): Promise<void> {
   const user = await getUser(username, env);
-  if (user?.isProtected || (env.ADMIN_USER && username === env.ADMIN_USER)) {
+  if (user?.isProtected || user?.role === 'owner' || isRootAdmin(username, env)) {
     throw new Error('Forbidden: Cannot delete a protected user or the root superadmin.');
   }
 
@@ -73,7 +78,7 @@ export async function updateUserPreservingTTL(username: string, updates: Partial
   const user = await getUser(username, env);
   if (!user) return;
 
-  if ((user.isProtected || (env.ADMIN_USER && username === env.ADMIN_USER)) && updates.role && updates.role !== 'superadmin') {
+  if ((user.isProtected || user.role === 'owner' || isRootAdmin(username, env)) && updates.role && updates.role !== 'owner' && updates.role !== 'superadmin') {
     throw new Error('Forbidden: Cannot downgrade a protected user or the root superadmin.');
   }
 
@@ -89,7 +94,7 @@ export async function updateUserPreservingTTL(username: string, updates: Partial
 
 export async function activateTTL(username: string, env: Env, durationSeconds: number = TTL_30_DAYS): Promise<void> {
   const user = await getUser(username, env);
-  if (user?.isProtected || (env.ADMIN_USER && username === env.ADMIN_USER)) return;
+  if (user?.isProtected || user?.role === 'owner' || user?.role === 'superadmin' || isRootAdmin(username, env)) return;
 
   await getRedis(env).expire(userKey(username), durationSeconds);
 }
@@ -130,6 +135,11 @@ export async function listUsers(env: Env): Promise<PublicUser[]> {
 
   const userKeys = usernames.map(userKey);
   const users = (await redis.mget(...userKeys)) as (KVUser | null)[];
+
+  const expiredUsernames = usernames.filter((_, idx) => !users[idx]);
+  if (expiredUsernames.length > 0) {
+    await redis.srem(USER_INDEX, ...expiredUsernames);
+  }
 
   return users
     .filter((u): u is KVUser => Boolean(u))

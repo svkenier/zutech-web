@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef, memo, useEffect, type ChangeEvent, type MouseEvent } from 'react';
+import { useState, useCallback, useRef, useMemo, memo, useEffect, type ChangeEvent, type MouseEvent } from 'react';
 import { useFormik } from 'formik';
 import * as Yup from 'yup';
 import Dialog from '@mui/material/Dialog';
@@ -35,6 +35,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { post, put, formatApiError, clearEtagCache } from '@core/api/client';
 import { optimizeImage, optimizeForScanner } from '@core/media/imageOptimizer';
 import { ITEM_IMAGE_FALLBACK } from '@core/coreConfig';
+import { round2 } from '@core/utils/math';
 import CameraScannerModal from './CameraScannerModal';
 import type { BaseRecord } from '@core/types/record';
 
@@ -53,6 +54,13 @@ const EMPTY = {
   description: '', status: 'active',
   in_stock: true, featured: false,
 };
+
+function normalizeDecimalInput(raw: string): string {
+  const replaced = raw.replace(/,/g, '.').replace(/[^0-9.]/g, '');
+  const dotIndex = replaced.indexOf('.');
+  if (dotIndex === -1) return replaced;
+  return replaced.slice(0, dotIndex + 1) + replaced.slice(dotIndex + 1).replace(/\./g, '');
+}
 
 const validationSchema = Yup.object({
   title: Yup.string().trim().required('El título/nombre es obligatorio'),
@@ -284,7 +292,8 @@ export default function ProductForm({ open, onClose, initial, collectionName = '
   const isEdit = Boolean(initial?.id);
   const qc     = useQueryClient();
 
-  const getInitialFormValues = () => {
+  const initialValues = useMemo(() => {
+    if (!open) return EMPTY;
     if (initial) {
       return {
         title:           initial.title,
@@ -309,11 +318,12 @@ export default function ProductForm({ open, onClose, initial, collectionName = '
       // ignore
     }
     return EMPTY;
-  };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, initial?.id]);
 
   const formik = useFormik({
-    initialValues: getInitialFormValues(),
-    enableReinitialize: true,
+    initialValues,
+    enableReinitialize: false,
     validationSchema,
     onSubmit: () => {
       mutation.mutate();
@@ -430,7 +440,11 @@ export default function ProductForm({ open, onClose, initial, collectionName = '
       // Foco obligatorio inmediato en el campo de precio
       setTimeout(() => {
         priceInputRef.current?.focus();
-        priceInputRef.current?.select();
+        try {
+          priceInputRef.current?.select();
+        } catch {
+          // ignore selection errors on unsupported inputs
+        }
       }, 150);
     } catch (err: unknown) {
       console.error('[Scanner AI Error]:', err);
@@ -498,7 +512,7 @@ export default function ProductForm({ open, onClose, initial, collectionName = '
         attributes: {
           brand: formik.values.brand,
           category: formik.values.category,
-          price: parseFloat(formik.values.price as string),
+          price: round2(parseFloat(String(formik.values.price).replace(',', '.'))),
           in_stock: formik.values.in_stock,
           featured: formik.values.featured,
         },
@@ -737,15 +751,18 @@ export default function ProductForm({ open, onClose, initial, collectionName = '
             <TextField
               inputRef={priceInputRef}
               label="Precio (USD) *"
-              type="number"
+              type="text"
               name="price"
               value={formik.values.price}
-              onChange={formik.handleChange}
+              onChange={(e) => {
+                const normalized = normalizeDecimalInput(e.target.value);
+                void formik.setFieldValue('price', normalized);
+              }}
               onBlur={formik.handleBlur}
               error={formik.touched.price && Boolean(formik.errors.price)}
               helperText={formik.touched.price && (formik.errors.price as string)}
               fullWidth size="small"
-              inputProps={{ min: 0, step: 0.01 }}
+              inputProps={{ inputMode: 'decimal', pattern: '[0-9]*[.,]?[0-9]*' }}
               InputProps={{ startAdornment: <Typography sx={{ mr: 1, color: 'text.secondary' }}>$</Typography> }}
             />
           </Grid>

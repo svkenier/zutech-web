@@ -10,6 +10,12 @@ async function timingSafeEqual(a: string, b: string): Promise<boolean> {
   return crypto.subtle.timingSafeEqual(aBuf, bBuf);
 }
 
+function buildAuthCookie(token: string, request: Request, maxAge: number): string {
+  const isHttps = new URL(request.url).protocol === 'https:';
+  const secureAttr = isHttps ? '; Secure' : '';
+  return `auth_session_token=${token}; HttpOnly; Path=/; Max-Age=${maxAge}; SameSite=Strict${secureAttr}`;
+}
+
 export const onRequest: PagesFunction<Env> = async (context) => {
   const { request, env, params } = context;
   const action = params.action as string;
@@ -71,16 +77,32 @@ async function handleLogin(request: Request, env: Env) {
       valid = false;
     }
 
-    const envUser = (env.ADMIN_USER ?? '').replace(/^"|"$/g, '').trim();
+    const envUser = (env.ADMIN_USER ?? '').replace(/^"|"$/g, '').trim().toLowerCase();
     const envPass = (env.ADMIN_PASSWORD ?? '').replace(/^"|"$/g, '').trim();
 
     // Fallback de Desarrollo / Sincronización Automática (Tiempo constante):
     const isPasswordMatch = envPass ? await timingSafeEqual(password, envPass) : false;
-    if (!valid && envUser && envPass && usernameClean === envUser.toLowerCase() && isPasswordMatch) {
+    if (!valid && envUser && envPass && usernameClean === envUser && isPasswordMatch) {
       valid = true;
-      console.log('[Auth Debug] Fallback activado: ADMIN_PASSWORD coincide. Resincronizando hash en Redis...');
       const newHash = await hashPassword(password);
-      await updateUserPreservingTTL(usernameClean, { password_hash: newHash }, env);
+      if (!user) {
+        console.log('[Auth Debug] Fallback activado: cuenta owner ausente/expirada en Redis. Restaurando...');
+        const nowIso = new Date().toISOString();
+        user = {
+          username: envUser,
+          password_hash: newHash,
+          role: 'owner',
+          tokenVersion: 1,
+          last_login: nowIso,
+          created_by: 'system-seeder',
+          created_at: nowIso,
+          isProtected: true,
+        };
+        await setUser(user, env);
+      } else {
+        console.log('[Auth Debug] Fallback activado: ADMIN_PASSWORD coincide. Resincronizando hash en Redis...');
+        await updateUserPreservingTTL(usernameClean, { password_hash: newHash, isProtected: true }, env);
+      }
     }
 
 
@@ -103,7 +125,7 @@ async function handleLogin(request: Request, env: Env) {
 
     const headers = new Headers();
     headers.set('Content-Type', 'application/json');
-    headers.set('Set-Cookie', `auth_session_token=${token}; HttpOnly; Path=/; Max-Age=604800; SameSite=Strict; Secure`);
+    headers.set('Set-Cookie', buildAuthCookie(token, request, 604800));
 
     return new Response(JSON.stringify({ 
       ok: true, 
@@ -127,7 +149,7 @@ async function handleLogout(request: Request, env: Env) {
 
   const headers = new Headers();
   headers.set('Content-Type', 'application/json');
-  headers.set('Set-Cookie', `auth_session_token=; HttpOnly; Path=/; Max-Age=0; SameSite=Strict; Secure`);
+  headers.set('Set-Cookie', buildAuthCookie('', request, 0));
 
   return new Response(JSON.stringify({ ok: true }), { status: 200, headers });
 }
@@ -146,7 +168,7 @@ async function handleVerify(request: Request, env: Env) {
 async function ensureSeeder(env: Env) {
   const users = await listUsers(env);
   if (users.length === 0) {
-    const envUser = (env.ADMIN_USER ?? '').replace(/^"|"$/g, '').trim();
+    const envUser = (env.ADMIN_USER ?? '').replace(/^"|"$/g, '').trim().toLowerCase();
     const envPass = (env.ADMIN_PASSWORD ?? '').replace(/^"|"$/g, '').trim();
 
     if (!envPass || !envUser) {
