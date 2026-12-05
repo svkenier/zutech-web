@@ -374,20 +374,40 @@ export default function CartDrawer() {
             </Alert>
           )}
           {checkoutMode ? (
-            <Stack direction="row" spacing={1}>
-              <Button variant="outlined" fullWidth onClick={() => setCheckoutMode(false)} disabled={formik.isSubmitting}>Atrás</Button>
-              <Button 
-                type="submit" 
-                form="checkout-form" 
-                variant="contained" 
-                color="primary" 
-                fullWidth 
-                startIcon={formik.isSubmitting ? <CircularProgress size={20} color="inherit" /> : <WhatsAppIcon />}
-                disabled={!canCheckout || formik.isSubmitting}
+            <Box>
+              <Stack direction="row" spacing={1}>
+                <Button variant="outlined" fullWidth onClick={() => setCheckoutMode(false)} disabled={formik.isSubmitting}>Atrás</Button>
+                <Button 
+                  type="submit" 
+                  form="checkout-form" 
+                  variant="contained" 
+                  color="primary" 
+                  fullWidth 
+                  startIcon={formik.isSubmitting ? <CircularProgress size={20} color="inherit" /> : <WhatsAppIcon />}
+                  disabled={!canCheckout || formik.isSubmitting}
+                >
+                  Hacer Pedido
+                </Button>
+              </Stack>
+              <Typography
+                variant="caption"
+                color="text.secondary"
+                sx={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 0.75,
+                  mt: 1.25,
+                  textAlign: 'center',
+                  lineHeight: 1.35,
+                }}
               >
-                Hacer Pedido
-              </Button>
-            </Stack>
+                <WhatsAppIcon sx={{ fontSize: 15, color: 'success.main', flexShrink: 0 }} />
+                <span>
+                  Al abrirse WhatsApp, recuerda pulsar <strong>Enviar</strong> dentro del chat para completar el envío de tu pedido.
+                </span>
+              </Typography>
+            </Box>
           ) : (
             <Button variant="contained" color="primary" fullWidth size="large" onClick={() => setCheckoutMode(true)} sx={{ fontWeight: 700 }} disabled={!canCheckout}>
               Procesar Compra

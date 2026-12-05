@@ -133,6 +133,7 @@ Me gustaría recibir información sobre:
 *TOTAL:* \${total}
 --------------------------------
 {deliveryInstructions}
+
 {paymentInstructions}`,
 
   /**
