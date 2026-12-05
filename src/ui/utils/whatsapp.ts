@@ -21,21 +21,40 @@ export interface WhatsAppPetParams {
 
 // ─── Función interna ──────────────────────────────────────────────────────────
 
-/** Limpia el número de teléfono removiendo caracteres no numéricos (+, espacios, guiones) */
+/** Limpia el número de teléfono removiendo caracteres no numéricos (+, espacios, guiones). */
 export function cleanPhoneNumber(phone: string): string {
   if (!phone) return '';
   return phone.replace(/\D/g, '');
 }
 
+/**
+ * Normaliza un número telefónico al formato internacional de `wa.me` (sin `+` ni `0` inicial).
+ * Si el cliente ingresó formato local venezolano (ej. `04141234567`), antepone el código de país (`58`).
+ */
+export function normalizeWhatsAppPhone(phone: string, defaultCountryCode = '58'): string {
+  let digits = cleanPhoneNumber(phone);
+  if (!digits) return '';
+  if (digits.startsWith('00')) {
+    digits = digits.slice(2);
+  }
+  if (digits.startsWith('0')) {
+    return `${defaultCountryCode}${digits.slice(1)}`;
+  }
+  if (digits.length === 10 && (digits.startsWith('4') || digits.startsWith('2'))) {
+    return `${defaultCountryCode}${digits}`;
+  }
+  return digits;
+}
+
 /** Construye la URL final de WhatsApp aplicando codificación URI segura al mensaje. */
 function buildWaUrl(phone: string, message: string): string {
-  const cleanPhone = cleanPhoneNumber(phone);
+  const cleanPhone = normalizeWhatsAppPhone(phone);
   if (!cleanPhone) {
     console.warn('[whatsapp.ts] El número de teléfono de destino no está configurado.');
     return '#';
   }
   // Normalize line endings to standard \n and remove double escaped \n or problematic chars
-  let cleanMessage = message.replace(/\\n/g, '\n').replace(/\r\n/g, '\n');
+  const cleanMessage = message.replace(/\\n/g, '\n').replace(/\r\n/g, '\n');
   return `${WA_BASE}/${cleanPhone}?text=${encodeURIComponent(cleanMessage)}`;
 }
 
@@ -174,6 +193,103 @@ export function getCheckoutUrl(phone: string, params: WhatsAppCheckoutParams): s
     deliveryInstructions: params.deliveryInstructions,
     paymentInstructions: params.paymentInstructions
   }, phone);
+}
+
+export interface OrderSummaryItemInput {
+  title: string;
+  quantity: number;
+  price: number;
+}
+
+export interface OrderWhatsAppInput {
+  id: string;
+  status?: string;
+  revision?: number;
+  edit_reason?: string | null;
+  payment_method?: string | null;
+  delivery_type?: string;
+  delivery?: { method?: string };
+  client?: { name?: string; phone?: string };
+  customer_name?: string;
+  customer_phone?: string;
+  totalUSD?: number;
+  total?: number;
+  items?: OrderSummaryItemInput[] | string;
+  removed_items?: OrderSummaryItemInput[] | string;
+}
+
+function parseSummaryItems(raw?: OrderSummaryItemInput[] | string): OrderSummaryItemInput[] {
+  if (!raw) return [];
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  return Array.isArray(raw) ? raw : [];
+}
+
+function formatPaymentLabel(method?: string | null): string {
+  switch (method) {
+    case 'pago_movil':
+      return 'Pago Móvil';
+    case 'transferencia':
+      return 'Transferencia Bancaria';
+    case 'zelle':
+      return 'Zelle';
+    case 'binance':
+      return 'Binance Pay';
+    case 'efectivo':
+      return 'Dólares en Efectivo';
+    default:
+      return method || 'Por confirmar';
+  }
+}
+
+/** Genera el enlace de WhatsApp para reenviar al cliente el resumen actualizado de su pedido. */
+export function getOrderUpdateWhatsAppUrl(order: OrderWhatsAppInput): string {
+  const customerName = order.customer_name || order.client?.name || 'Cliente';
+  const customerPhone = order.customer_phone || order.client?.phone || '';
+  const deliveryRaw = order.delivery_type || order.delivery?.method || 'pickup';
+  const deliveryMethod = deliveryRaw === 'pickup' ? 'Pick up (Retiro en tienda)' : 'Delivery (coordinar envío)';
+  const statusLabel = order.status === 'approved' ? 'Aprobado' : 'Pendiente por confirmar';
+  const revisionLine = (order.revision ?? 1) > 1 ? `\n*Revisión:* #${order.revision}` : '';
+  const reasonSection = order.edit_reason ? `\n*Motivo del ajuste:* ${order.edit_reason}` : '';
+
+  const activeItems = parseSummaryItems(order.items);
+  const itemsText = activeItems.length > 0
+    ? activeItems
+        .map((it) => `- ${it.quantity}x ${it.title} ($${((Number(it.price) || 0) * (Number(it.quantity) || 1)).toFixed(2)})`)
+        .join('\n')
+    : '- Sin ítems activos';
+
+  const removedItems = parseSummaryItems(order.removed_items);
+  const removedSection = removedItems.length > 0
+    ? `\n\n*RETIRADOS DEL PEDIDO (NO FACTURADOS):*\n${removedItems
+        .map((it) => `- ${it.quantity}x ${it.title} (No cobrado)`)
+        .join('\n')}`
+    : '';
+
+  const total = Number(order.total ?? order.totalUSD ?? 0).toFixed(2);
+
+  return getWhatsAppUrl(
+    'order_update',
+    {
+      orderId: order.id,
+      revisionLine,
+      name: customerName,
+      statusLabel,
+      deliveryMethod,
+      paymentMethod: formatPaymentLabel(order.payment_method),
+      reasonSection,
+      items: itemsText,
+      removedSection,
+      total,
+    },
+    customerPhone
+  );
 }
 
 // ─── Utilidad ─────────────────────────────────────────────────────────────────

@@ -133,7 +133,24 @@ Me gustaría recibir información sobre:
 *TOTAL:* \${total}
 --------------------------------
 {deliveryInstructions}
-{paymentInstructions}`
+{paymentInstructions}`,
+
+  /**
+   * Plantilla para reenviar al cliente el resumen actualizado de su pedido desde el panel administrativo.
+   */
+  order_update:
+`*ACTUALIZACIÓN DE PEDIDO ZUTECH*
+*REFERENCIA:* {orderId}{revisionLine}
+--------------------------------
+*Cliente:* {name}
+*Estado:* {statusLabel}
+*Modalidad:* {deliveryMethod}
+*Pago:* {paymentMethod}{reasonSection}
+--------------------------------
+*PRODUCTOS FACTURADOS:*
+{items}{removedSection}
+--------------------------------
+*TOTAL ACTUALIZADO:* \${total}`
 
 } as const;
 

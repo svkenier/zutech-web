@@ -10,18 +10,39 @@ export interface OrderClient {
   phone: string;
 }
 
+export interface OrderEditSubmitPayload {
+  items: OrderItem[];
+  out_of_stock_ids: string[];
+  edit_reason?: string;
+}
+
+export interface EditableOrder {
+  id: string;
+  client: OrderClient;
+  items: OrderItem[];
+  totalUSD: number;
+  revision?: number;
+  edit_reason?: string | null;
+}
+
 export interface AdminOrderRecord {
   id: string;
   status: 'pending' | 'approved' | 'discarded' | string;
   created_at: string;
+  updated_at?: string;
   delivery_type?: 'pickup' | 'delivery' | string;
   delivery?: { method?: string };
-  payment_method: string;
+  payment_method: string | null;
+  closure_id?: string | null;
+  revision?: number;
+  updated_by?: string | null;
+  edit_reason?: string | null;
   totalUSD: number;
   client: OrderClient;
   customer_name?: string;
   customer_phone?: string;
   items: OrderItem[];
+  removed_items?: OrderItem[];
   [key: string]: unknown;
 }
 

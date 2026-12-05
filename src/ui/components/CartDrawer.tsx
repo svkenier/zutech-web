@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import Drawer from '@mui/material/Drawer';
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
@@ -35,6 +35,8 @@ import { useFormik } from 'formik';
 import * as Yup from 'yup';
 import { getCheckoutUrl, openWhatsApp } from '@ui/utils/whatsapp';
 
+const VALID_PAYMENT_METHODS = ['pago_movil', 'transferencia', 'zelle', 'binance', 'efectivo'] as const;
+
 const PAYMENT_METHOD_LABELS: Record<string, string> = {
   pago_movil: 'Pago Móvil',
   transferencia: 'Transferencia Bancaria',
@@ -44,10 +46,29 @@ const PAYMENT_METHOD_LABELS: Record<string, string> = {
 };
 
 const validationSchema = Yup.object({
-  name: Yup.string().min(3, 'El nombre completo es requerido').required('El nombre completo es requerido'),
-  phone: Yup.string().matches(/^[0-9+\-\s()]+$/, 'Ingresa un número de contacto válido').min(7, 'Ingresa un número de contacto válido').required('Ingresa un número de contacto válido'),
-  deliveryMethod: Yup.string().oneOf(['pickup', 'delivery']).required(),
-  paymentMethod: Yup.string().required('Selecciona un método de pago')
+  name: Yup.string()
+    .transform((v) => (typeof v === 'string' ? v.trim() : v))
+    .min(3, 'El nombre completo es requerido (mín. 3 caracteres)')
+    .required('El nombre completo es requerido'),
+  phone: Yup.string()
+    .transform((v) => (typeof v === 'string' ? v.trim() : v))
+    .matches(/^[0-9+\-\s()]+$/, 'Ingresa un número de contacto válido')
+    .test('min-digits', 'Ingresa un número de contacto con al menos 7 dígitos', (val) => {
+      if (!val) return false;
+      return val.replace(/\D/g, '').length >= 7;
+    })
+    .required('Ingresa un número de contacto válido'),
+  deliveryMethod: Yup.string()
+    .oneOf(['pickup', 'delivery'], 'Selecciona un método de entrega')
+    .required('Selecciona un método de entrega'),
+  paymentMethod: Yup.string()
+    .oneOf([...VALID_PAYMENT_METHODS], 'Selecciona un método de pago válido')
+    .when('deliveryMethod', {
+      is: 'delivery',
+      then: (schema) =>
+        schema.notOneOf(['efectivo'], 'El pago en efectivo solo aplica para retiro en tienda (Pick up)'),
+    })
+    .required('Selecciona un método de pago'),
 });
 
 import { useQuery } from '@tanstack/react-query';
@@ -57,6 +78,7 @@ export default function CartDrawer() {
   const { data: settings } = useQuery<any>({ queryKey: ['settings'], queryFn: () => get('/settings'), staleTime: 60000 });
   const [checkoutMode, setCheckoutMode] = useState(false);
   const [errorToast, setErrorToast] = useState('');
+  const [cashClearedNotice, setCashClearedNotice] = useState(false);
 
   const formik = useFormik({
     initialValues: {
@@ -72,8 +94,10 @@ export default function CartDrawer() {
       setErrorToast('');
 
       try {
+        const cleanName = values.name.trim();
+        const cleanPhone = values.phone.trim();
         const payload = {
-          client: { name: values.name, phone: values.phone },
+          client: { name: cleanName, phone: cleanPhone },
           delivery: { method: values.deliveryMethod, address: '' },
           payment_method: values.paymentMethod,
           items: cartItems.map(i => ({ id: i.id, title: i.title, quantity: i.quantity, price: i.price })),
@@ -91,22 +115,22 @@ export default function CartDrawer() {
           });
           itemsText = itemsText.trimEnd();
           
-          let deliveryInstructions = '';
-          if (values.deliveryMethod === 'delivery') {
-              deliveryInstructions = `*DELIVERY:* El costo se calculará con la tienda vía WhatsApp según tu zona.\n*Por favor, comparte tu ubicación actual por este chat para cotizar el envío.*`;
-          }
-          
-          let paymentInstructions = '';
-          if (values.paymentMethod !== 'efectivo') {
-              paymentInstructions = `*Por favor, adjunta tu comprobante de pago por aquí para procesar tu orden.*`;
-          } else {
-              paymentInstructions = `*Pago en efectivo al retirar en tienda.*`;
-          }
+          const isDelivery = values.deliveryMethod === 'delivery';
+          const deliveryInstructions = isDelivery
+            ? `*Delivery (costo adicional):* El envío tiene un costo extra según tu zona (no incluido en este monto). Compártenos tu ubicación por este chat para cotizarlo.`
+            : `*Retiro en tienda (Pick up):* Espera que te escribamos a la brevedad para confirmar los productos de tu orden.`;
+
+          const paymentInstructions =
+            values.paymentMethod === 'efectivo'
+              ? `*Pago:* Realizarás el pago en efectivo al retirar en tienda una vez confirmada tu orden.`
+              : isDelivery
+                ? `*Confirmación y pago:* Espera que te escribamos a la brevedad para confirmar los productos de tu orden y enviarte los datos para realizar el pago.`
+                : `*Datos de pago:* Por este chat te enviaremos los datos para realizar el pago una vez confirmada tu orden.`;
 
           const whatsappUrl = getCheckoutUrl(whatsappNumber, {
             orderId: res.orderId,
-            name: values.name,
-            phone: values.phone,
+            name: cleanName,
+            phone: cleanPhone,
             deliveryMethod: values.deliveryMethod === 'pickup' ? 'Retiro en Tienda' : 'Delivery',
             paymentMethod: PAYMENT_METHOD_LABELS[values.paymentMethod] ?? values.paymentMethod,
             itemsText,
@@ -119,6 +143,7 @@ export default function CartDrawer() {
           clearCart();
           setIsCartOpen(false);
           setCheckoutMode(false);
+          setCashClearedNotice(false);
           formik.resetForm();
         }
       } catch (err: any) {
@@ -133,11 +158,10 @@ export default function CartDrawer() {
     }
   });
 
-  useEffect(() => {
-    if (formik.values.deliveryMethod === 'delivery' && formik.values.paymentMethod === 'efectivo') {
-      formik.setFieldValue('paymentMethod', '');
-    }
-  }, [formik.values.deliveryMethod, formik.values.paymentMethod, formik.setFieldValue]);
+  const validationMessages = Object.values(formik.errors).filter(
+    (msg): msg is string => typeof msg === 'string' && msg.length > 0
+  );
+  const showSubmitValidationAlert = checkoutMode && formik.submitCount > 0 && validationMessages.length > 0;
 
   const theme = useTheme();
 
@@ -204,18 +228,38 @@ export default function CartDrawer() {
               <Divider sx={{ my: 1 }} />
               <Typography variant="subtitle1" fontWeight={700}>Método de Entrega</Typography>
               
-              <RadioGroup 
-                name="deliveryMethod"
-                value={formik.values.deliveryMethod} 
-                onChange={formik.handleChange}
-              >
-                <FormControlLabel value="pickup" control={<Radio />} label="Pick up (Gran bazar local # 326 y 327)" />
-                <FormControlLabel value="delivery" control={<Radio />} label="Delivery" />
-              </RadioGroup>
+              <FormControl error={formik.touched.deliveryMethod && Boolean(formik.errors.deliveryMethod)}>
+                <RadioGroup 
+                  name="deliveryMethod"
+                  value={formik.values.deliveryMethod} 
+                  onChange={(e) => {
+                    const nextDelivery = e.target.value;
+                    formik.setFieldValue('deliveryMethod', nextDelivery);
+                    if (nextDelivery === 'delivery' && formik.values.paymentMethod === 'efectivo') {
+                      formik.setFieldValue('paymentMethod', '');
+                      setCashClearedNotice(true);
+                    } else {
+                      setCashClearedNotice(false);
+                    }
+                  }}
+                >
+                  <FormControlLabel value="pickup" control={<Radio />} label="Pick up (Gran bazar local # 326 y 327)" />
+                  <FormControlLabel value="delivery" control={<Radio />} label="Delivery" />
+                </RadioGroup>
+                {formik.touched.deliveryMethod && formik.errors.deliveryMethod && (
+                  <FormHelperText>{formik.errors.deliveryMethod}</FormHelperText>
+                )}
+              </FormControl>
 
               <Divider sx={{ my: 1 }} />
               <Typography variant="subtitle1" fontWeight={700}>Método de Pago</Typography>
               
+              {cashClearedNotice && (
+                <Alert severity="info" onClose={() => setCashClearedNotice(false)} sx={{ py: 0.5 }}>
+                  El pago en efectivo solo aplica para retiro en tienda (Pick up). Selecciona otro método de pago.
+                </Alert>
+              )}
+
               <FormControl fullWidth error={formik.touched.paymentMethod && Boolean(formik.errors.paymentMethod)}>
                 <InputLabel id="payment-method-label">Selecciona tu pago</InputLabel>
                 <Select
@@ -223,7 +267,10 @@ export default function CartDrawer() {
                   name="paymentMethod"
                   value={formik.values.paymentMethod}
                   label="Selecciona tu pago"
-                  onChange={formik.handleChange}
+                  onChange={(e) => {
+                    setCashClearedNotice(false);
+                    formik.handleChange(e);
+                  }}
                   onBlur={formik.handleBlur}
                 >
                   <MenuItem value="pago_movil">Pago Móvil</MenuItem>
@@ -301,25 +348,30 @@ export default function CartDrawer() {
           {checkoutMode && formik.values.deliveryMethod === 'delivery' && (
             <Typography variant="caption" color="warning.dark" sx={{ display: 'block', mb: 2, lineHeight: 1.3, fontWeight: 600, p: 1, borderRadius: 1, backgroundColor: 'rgba(237, 108, 2, 0.1)' }}>
               <DeliveryDiningOutlinedIcon sx={{ fontSize: 18, mr: 0.75, verticalAlign: 'text-bottom' }} />
-              <strong>Costo de Delivery:</strong> No está incluido en este monto. Se cotizará con la tienda por WhatsApp según la ubicación exacta que compartas por el chat (costo adicional).
+              <strong>Delivery (costo adicional):</strong> El envío tiene un costo extra según tu zona y no está incluido en este monto. Espera a que te escribamos a la brevedad para confirmar los productos de tu orden, cotizar el delivery y enviarte los datos para realizar el pago.
             </Typography>
           )}
-          {checkoutMode && ['pago_movil', 'transferencia', 'zelle', 'binance'].includes(formik.values.paymentMethod) && (
+          {checkoutMode && formik.values.deliveryMethod === 'pickup' && ['pago_movil', 'transferencia', 'zelle', 'binance'].includes(formik.values.paymentMethod) && (
             <Typography variant="caption" color="info.dark" sx={{ display: 'block', mb: 2, lineHeight: 1.3, fontWeight: 600, p: 1, borderRadius: 1, backgroundColor: 'rgba(2, 136, 209, 0.1)' }}>
               <ReceiptLongOutlinedIcon sx={{ fontSize: 18, mr: 0.75, verticalAlign: 'text-bottom' }} />
-              <strong>Comprobante de pago:</strong> Recuerda que para procesar y validar tu orden es indispensable adjuntar la captura del comprobante de pago por el chat de WhatsApp una vez enviado el pedido.
+              <strong>Confirmación y pago:</strong> Espera a que te escribamos a la brevedad para confirmar los productos de tu orden y enviarte los datos para realizar el pago.
             </Typography>
           )}
           {checkoutMode && formik.values.paymentMethod === 'efectivo' && (
             <Typography variant="caption" color="success.dark" sx={{ display: 'block', mb: 2, lineHeight: 1.3, fontWeight: 600, p: 1, borderRadius: 1, backgroundColor: 'rgba(46, 125, 50, 0.1)' }}>
               <PaymentsOutlinedIcon sx={{ fontSize: 18, mr: 0.75, verticalAlign: 'text-bottom' }} />
-              <strong>Pago en tienda:</strong> Pagarás el monto exacto en efectivo al momento de retirar tu pedido en la tienda física.
+              <strong>Confirmación y pago en tienda:</strong> Espera a que te escribamos a la brevedad para confirmar los productos de tu orden. Pagarás el monto exacto en efectivo al retirar en tienda.
             </Typography>
           )}
           {!canCheckout && cartItems.length > 0 && (
             <Button variant="outlined" color="warning" fullWidth sx={{ mb: 2 }} onClick={removeUnavailableItems}>
               Remover no disponibles
             </Button>
+          )}
+          {showSubmitValidationAlert && (
+            <Alert severity="error" sx={{ mb: 1.5, py: 0.5 }}>
+              Completa los datos obligatorios antes de continuar: {validationMessages[0]}
+            </Alert>
           )}
           {checkoutMode ? (
             <Stack direction="row" spacing={1}>
@@ -332,11 +384,6 @@ export default function CartDrawer() {
                 fullWidth 
                 startIcon={formik.isSubmitting ? <CircularProgress size={20} color="inherit" /> : <WhatsAppIcon />}
                 disabled={!canCheckout || formik.isSubmitting}
-                onClick={() => {
-                  if (!formik.isValid) {
-                    formik.submitForm();
-                  }
-                }}
               >
                 Hacer Pedido
               </Button>

@@ -32,16 +32,22 @@ const OrderItemSchema = z.object({
 
 const OrderSchema = z.object({
   client: z.object({
-    name: z.string().min(2).max(100),
-    phone: z.string().min(5).max(30),
+    name: z.string().trim().min(3, 'El nombre completo es requerido (mín. 3 caracteres)').max(100),
+    phone: z
+      .string()
+      .trim()
+      .max(30)
+      .refine((val) => /^[0-9+\-\s()]+$/.test(val) && val.replace(/\D/g, '').length >= 7, {
+        message: 'Ingresa un número de contacto válido con al menos 7 dígitos',
+      }),
   }),
   delivery: z.object({
     method: z.enum(['pickup', 'delivery']),
     address: z.string().max(500).optional(),
-  }).optional(),
+  }),
   items: z.array(OrderItemSchema).min(1).max(50),
   totalUSD: z.number().nonnegative(),
-  payment_method: z.string().optional(),
+  payment_method: z.string().trim().min(1, 'El método de pago es obligatorio'),
 });
 
 function generateOrderId() {
@@ -161,14 +167,24 @@ export const onRequest: PagesFunction<Env> = async (context) => {
 
     const orderId = generateOrderId();
     const now = new Date().toISOString();
-    const deliveryType = validData.delivery?.method || 'pickup';
+    const deliveryType = validData.delivery.method;
     const canonicalPaymentMethod = normalizePaymentMethod(validData.payment_method);
 
-    if (validData.payment_method && !canonicalPaymentMethod) {
-      return new Response(JSON.stringify({ error: 'Método de pago no válido' }), {
+    if (!canonicalPaymentMethod) {
+      return new Response(JSON.stringify({ error: 'Método de pago obligatorio o no válido' }), {
         status: 400,
         headers: { 'Content-Type': 'application/json' },
       });
+    }
+
+    if (deliveryType === 'delivery' && canonicalPaymentMethod === 'efectivo') {
+      return new Response(
+        JSON.stringify({ error: 'El pago en efectivo solo está disponible para retiro en tienda (Pick up)' }),
+        {
+          status: 400,
+          headers: { 'Content-Type': 'application/json' },
+        }
+      );
     }
 
     const insertOrderStmt = env.DB.prepare(`

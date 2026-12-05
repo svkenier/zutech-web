@@ -18,6 +18,7 @@ interface OrderCardItemProps {
   filter: OrderStatusFilter;
   pendingApproval: string | null;
   isMutating: boolean;
+  canManageOrders?: boolean;
   onApprove: (order: AdminOrderRecord) => void;
   onEdit: (order: AdminOrderRecord) => void;
   onDiscard: (order: AdminOrderRecord) => void;
@@ -32,6 +33,7 @@ export default function OrderCardItem({
   filter,
   pendingApproval,
   isMutating,
+  canManageOrders = true,
   onApprove,
   onEdit,
   onDiscard,
@@ -77,6 +79,17 @@ export default function OrderCardItem({
               ) : (
                 <Chip label="Aprobado" size="small" color="success" />
               )
+            )}
+            {(order.revision ?? 1) > 1 && (
+              <Chip label={`Rev. #${order.revision}`} size="small" color="info" variant="outlined" />
+            )}
+            {(order.removed_items?.length ?? 0) > 0 && (
+              <Chip
+                label={`${order.removed_items!.length} retirado${order.removed_items!.length > 1 ? 's' : ''}`}
+                size="small"
+                color="default"
+                variant="outlined"
+              />
             )}
           </Stack>
           <Stack direction="row" spacing={1} alignItems="center">
@@ -127,37 +140,64 @@ export default function OrderCardItem({
         </Box>
       </CardContent>
       <CardActions sx={{ px: 2, pb: 2, pt: 0 }}>
-        {isPending ? (
-          <Stack direction="row" spacing={1} width="100%">
-            <Button 
-              variant="contained" 
-              color="success" 
-              fullWidth 
-              onClick={() => onApprove(order)} 
-              startIcon={<CheckIcon />} 
-              disabled={isMutating || pendingApproval === order.id}
-            >
-              Aprobar
-            </Button>
-            <Button 
-              variant="outlined" 
-              color="primary" 
-              fullWidth 
-              onClick={() => onEdit(order)} 
-              startIcon={<EditIcon />} 
-              disabled={isMutating || pendingApproval === order.id}
-            >
-              Editar
-            </Button>
-            <Button 
-              variant="outlined" 
-              color="error" 
-              onClick={() => onDiscard(order)} 
-              disabled={isMutating || pendingApproval === order.id}
-            >
-              <DeleteIcon />
-            </Button>
+        {isPending && canManageOrders ? (
+          <Stack spacing={1} width="100%">
+            <Stack direction="row" spacing={1} width="100%">
+              <Button 
+                variant="contained" 
+                color="success" 
+                fullWidth 
+                onClick={() => onApprove(order)} 
+                startIcon={<CheckIcon />} 
+                disabled={isMutating || pendingApproval === order.id}
+              >
+                Aprobar
+              </Button>
+              <Button 
+                variant="outlined" 
+                color="primary" 
+                fullWidth 
+                onClick={() => onEdit(order)} 
+                startIcon={<EditIcon />} 
+                disabled={isMutating || pendingApproval === order.id}
+              >
+                Editar
+              </Button>
+              <Button 
+                variant="outlined" 
+                color="error" 
+                onClick={() => onDiscard(order)} 
+                disabled={isMutating || pendingApproval === order.id}
+              >
+                <DeleteIcon />
+              </Button>
+            </Stack>
+            {(order.revision ?? 1) > 1 && (
+              <Button
+                variant="outlined"
+                color="info"
+                size="small"
+                fullWidth
+                onClick={() => onInvoice(order)}
+                startIcon={<ReceiptIcon />}
+                disabled={isMutating}
+              >
+                Ver Comprobante (Rev. #{order.revision})
+              </Button>
+            )}
           </Stack>
+        ) : isPending && !canManageOrders && (order.revision ?? 1) > 1 ? (
+          <Button
+            variant="outlined"
+            color="info"
+            size="small"
+            fullWidth
+            onClick={() => onInvoice(order)}
+            startIcon={<ReceiptIcon />}
+            disabled={isMutating}
+          >
+            Ver Comprobante (Rev. #{order.revision})
+          </Button>
         ) : isApproved ? (
           <Stack direction="row" spacing={1} width="100%">
             <Button 
@@ -170,17 +210,19 @@ export default function OrderCardItem({
             >
               Ver Factura
             </Button>
-            <Button 
-              variant="outlined" 
-              color="inherit" 
-              fullWidth 
-              onClick={() => (pendingApproval === order.id ? onUndoApprove() : onRevert(order))} 
-              startIcon={<UndoIcon />} 
-              disabled={isMutating} 
-              sx={{ color: 'text.primary' }}
-            >
-              Revertir a Pendiente
-            </Button>
+            {canManageOrders && (
+              <Button 
+                variant="outlined" 
+                color="inherit" 
+                fullWidth 
+                onClick={() => (pendingApproval === order.id ? onUndoApprove() : onRevert(order))} 
+                startIcon={<UndoIcon />} 
+                disabled={isMutating} 
+                sx={{ color: 'text.primary' }}
+              >
+                Revertir a Pendiente
+              </Button>
+            )}
           </Stack>
         ) : null}
       </CardActions>

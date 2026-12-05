@@ -182,7 +182,8 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
       const placeholders = closureIds.map(() => '?').join(',');
       
       const { results: orders } = await env.DB.prepare(`
-        SELECT id, customer_name, customer_phone, delivery_type, total, status, payment_method, closure_id, created_at, updated_at
+        SELECT id, customer_name, customer_phone, delivery_type, total, status, payment_method, closure_id,
+               revision, edit_reason, removed_items_json, created_at, updated_at
         FROM orders 
         WHERE closure_id IN (${placeholders})
       `).bind(...closureIds).all() as any;
@@ -202,6 +203,11 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
 
       for (const o of orders) {
         o.items = itemsByOrder.get(o.id) || [];
+        try {
+          o.removed_items = o.removed_items_json ? JSON.parse(o.removed_items_json) : [];
+        } catch {
+          o.removed_items = [];
+        }
       }
       
       for (const c of results) {
